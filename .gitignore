@@ -1,0 +1,41 @@
+# macOS
+.DS_Store
+
+# Wails v3 template artifacts
+.task
+bin
+frontend/dist
+frontend/node_modules
+build/linux/appimage/build
+build/windows/nsis/MicrosoftEdgeWebview2Setup.exe
+build/ios/xcode/overlay.json
+build/ios/xcode/gen/
+build/android/overlay.json
+build/android/gen/
+
+# Go
+*.exe
+*.test
+coverage.out
+
+# Python
+nlp/.venv/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Runtime data
+data/*
+!data/.gitkeep
+
+# Environment
+.env
+.env.*
+
+# IDE / editor
+.idea/
+.vscode/
+*.swp
