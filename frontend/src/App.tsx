@@ -1,9 +1,31 @@
-function App() {
+import { Link, Route, Router, Switch } from "wouter";
+import { useHashLocation } from "wouter/use-hash-location";
+import Dashboard from "./pages/Dashboard";
+import BookDetail from "./pages/BookDetail";
+import Settings from "./pages/Settings";
+
+function NotFound() {
   return (
-    <main className="flex min-h-screen items-center justify-center">
-      <h1 className="text-2xl font-semibold">My BookLex</h1>
+    <main className="flex min-h-screen flex-col items-center justify-center gap-4">
+      <h1 className="text-2xl font-semibold">Page not found</h1>
+      <Link href="/" className="text-sm underline">
+        Back to dashboard
+      </Link>
     </main>
-  )
+  );
 }
 
-export default App
+function App() {
+  return (
+    <Router hook={useHashLocation}>
+      <Switch>
+        <Route path="/" component={Dashboard} />
+        <Route path="/books/:id" component={BookDetail} />
+        <Route path="/settings" component={Settings} />
+        <Route component={NotFound} />
+      </Switch>
+    </Router>
+  );
+}
+
+export default App;
