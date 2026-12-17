@@ -1,59 +1,107 @@
-# Welcome to Your New Wails3 Project!
+# My BookLex
 
-Congratulations on generating your Wails3 application! This README will guide you through the next steps to get your project up and running.
+My BookLex 是一个本地优先的个人桌面应用，用于分析英文书籍中的词汇，并按 CEFR 等级（A1–C2）统计词频，帮助梳理生词。
 
-## Getting Started
+## 功能
 
-1. Navigate to your project directory in the terminal.
+- 导入 EPUB / TXT 书籍并分析英文词汇（临时处理，不永久保存原文件或提取文本）。
+- 按词元（lemma）汇总出现次数，并标注 CEFR 等级（无法判定时为空）。
+- 查看每本书的词汇列表：按 CEFR 等级、最低出现次数、标记状态筛选，支持分页与排序。
+- 单词状态分为"认识 / 不认识 / 未标记"，跨书籍全局生效。
+- 批量标记、全选、反选，以及全局"已标记单词"管理页。
+- 将当前筛选结果导出为 CSV。
+- 管理已分析的书，支持删除书籍及其词汇统计。
 
-2. To run your application in development mode, use the following command:
+## 下载与使用
 
-   ```
-   wails3 dev
-   ```
+预编译包发布在 [Releases](https://github.com/ljwrer/my-booklex/releases) 页面，无需安装 Python，运行环境已随程序打包。
 
-   This will start your application and enable hot-reloading for both frontend and backend changes.
+- **Windows**：下载 `my-booklex-windows-amd64.zip`，完整解压后双击 `my-booklex.exe`。
+- **macOS（Apple Silicon）**：下载 `my-booklex-macos-arm64.zip`，解压后将 `my-booklex.app` 拖入"应用程序"。首次打开若被系统拦截，请右键点击应用选择"打开"，或执行：
 
-3. To build your application for production, use:
+  ```bash
+  xattr -dr com.apple.quarantine /Applications/my-booklex.app
+  ```
 
-   ```
-   wails3 build
-   ```
+压缩包内均附带 `README.txt` 使用说明。
 
-   This will create a production-ready executable in the `build` directory.
+> 安装包未做商业代码签名，Windows SmartScreen / macOS Gatekeeper 首次运行可能出现安全提示，属于正常现象。
 
-## Exploring Wails3 Features
+应用数据保存在本机 SQLite 中：
 
-Now that you have your project set up, it's time to explore the features that Wails3 offers:
+- Windows：`%AppData%\my-booklex\my-booklex.db`
+- macOS：`~/Library/Application Support/my-booklex/my-booklex.db`
 
-1. **Check out the examples**: The best way to learn is by example. Visit the `examples` directory in the `v3/examples` directory to see various sample applications.
+## 技术栈
 
-2. **Run an example**: To run any of the examples, navigate to the example's directory and use:
+- 桌面框架：Wails v3
+- 前端：React、TypeScript、Vite
+- 后端：Go
+- 数据库：SQLite（`modernc.org/sqlite`，纯 Go 实现）
+- NLP：Python、spaCy（`en_core_web_sm`）、cefrpy
 
-   ```
-   go run .
-   ```
+## 架构
 
-   Note: Some examples may be under development during the alpha phase.
+- **前端（React + TypeScript）**：书籍库、词汇列表、筛选、标记与导出界面，通过 Wails bindings 调用 Go。
+- **后端（Go）**：应用逻辑、SQLite 访问、文件管理，以及以 JSON Lines 协议通过标准输入输出与本地 Python 子进程通信。
+- **NLP（Python）**：EPUB/TXT 文本提取、分词、词形还原、CEFR 等级查询与词频聚合。Python 不直接访问数据库。
 
-3. **Explore the documentation**: Visit the [Wails3 documentation](https://v3.wails.io/) for in-depth guides and API references.
+```
+.
+├── main.go                 # 应用入口，解析内置 Python 与 NLP 脚本路径
+├── internal/
+│   ├── app/                # Wails 服务绑定层
+│   ├── database/           # SQLite 初始化与 schema
+│   ├── models/             # 数据模型
+│   ├── nlp/                # Python 子进程管理
+│   └── services/           # 书籍、词汇、标记与导出逻辑
+├── nlp/                    # Python NLP 子进程（main.py、analyzer/、parsers/）
+├── frontend/               # React + TypeScript 前端
+├── build/                  # Wails 各平台构建配置与资源
+├── packaging/              # 分发包内附带的用户说明
+├── docs/                   # 架构、数据库、接口文档
+└── .github/workflows/      # GitHub Actions 桌面端打包工作流
+```
 
-4. **Join the community**: Have questions or want to share your progress? Join the [Wails Discord](https://discord.gg/JDdSxwjhGf) or visit the [Wails discussions on GitHub](https://github.com/wailsapp/wails/discussions).
+## 本地开发
 
-## Project Structure
+前置工具：Go 1.26+、Node.js 22+、pnpm、Python 3.11、[Wails v3 CLI](https://v3.wails.io/)。
 
-Take a moment to familiarize yourself with your project structure:
+```bash
+# 安装 wails3
+go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0
 
-- `frontend/`: Contains your frontend code (HTML, CSS, JavaScript/TypeScript)
-- `main.go`: The entry point of your Go backend
-- `app.go`: Define your application structure and methods here
-- `wails.json`: Configuration file for your Wails project
+# 准备 Python NLP 环境
+cd nlp
+python3.11 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+cd ..
 
-## Next Steps
+# 开发模式（热重载）
+wails3 dev
 
-1. Modify the frontend in the `frontend/` directory to create your desired UI.
-2. Add backend functionality in `main.go`.
-3. Use `wails3 dev` to see your changes in real-time.
-4. When ready, build your application with `wails3 build`.
+# 本机构建
+wails3 task build
+```
 
-Happy coding with Wails3! If you encounter any issues or have questions, don't hesitate to consult the documentation or reach out to the Wails community.
+开发模式下 Go 会依次查找 `MY_BOOKLEX_PYTHON` 环境变量、可执行文件旁内置的 `nlp/python`、以及项目目录下的 `nlp/.venv`，可以通过 `MY_BOOKLEX_PYTHON=/path/to/python` 指定解释器。
+
+## 打包发布
+
+推送到 `v*` 标签（或在 GitHub Actions 页面手动触发 `Build desktop packages` 工作流）会自动完成：
+
+1. 在 Windows runner 上编译 `my-booklex.exe` 并组装 `my-booklex-windows-amd64.zip`；
+2. 在 macOS runner（Apple Silicon）上编译 `my-booklex.app` 并组装 `my-booklex-macos-arm64.zip`；
+3. 两个包都会内置独立的 Python 3.11 运行时与 NLP 依赖，并在打包前跑一次真实 NLP 冒烟测试；
+4. 上传为 workflow artifacts，并在标签构建时自动附加到对应的 GitHub Release。
+
+```bash
+git tag v0.0.2
+git push origin v0.0.2
+```
+
+## 文档
+
+- [docs/architecture.md](docs/architecture.md)：架构与组件职责
+- [docs/database.md](docs/database.md)：SQLite schema 与数据关系
+- [docs/api.md](docs/api.md)：前端到 Go 的绑定契约与 Python 子进程协议

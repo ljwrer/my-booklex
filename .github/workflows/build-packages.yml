@@ -1,4 +1,4 @@
-name: Build Windows package
+name: Build desktop packages
 
 on:
   workflow_dispatch:
@@ -58,7 +58,7 @@ jobs:
           $pyDir = "$stage\nlp\python"
           New-Item -ItemType Directory -Force $pyDir | Out-Null
 
-          # Embeddable Python 3.11 so the friend does not need Python installed.
+          # Embeddable Python 3.11 so the user does not need Python installed.
           Invoke-WebRequest -Uri 'https://www.python.org/ftp/python/3.11.9/python-3.11.9-embed-amd64.zip' -OutFile 'python-embed.zip'
           Expand-Archive -Path 'python-embed.zip' -DestinationPath $pyDir -Force
 
@@ -118,8 +118,124 @@ jobs:
           name: my-booklex-windows-amd64
           path: my-booklex-windows-amd64.zip
 
-      - name: Attach to release
-        if: startsWith(github.ref, 'refs/tags/')
+  build-macos:
+    runs-on: macos-14
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.2
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install wails3
+        run: |
+          go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Fetch relocatable Python 3.11 for bundling
+        run: |
+          python -m pip install --disable-pip-version-check uv
+          uv python install 3.11
+          py_bin="$(uv python find 3.11)"
+          prefix="$(cd "$(dirname "$py_bin")/.." && pwd -P)"
+          test -d "$prefix/lib/python3.11/site-packages"
+          echo "PY_STANDALONE_PREFIX=$prefix" >> "$GITHUB_ENV"
+
+      - name: Build macOS app bundle
+        run: wails3 task package GOOS=darwin ARCH=arm64
+
+      - name: Bundle Python runtime and NLP dependencies into app
+        run: |
+          set -euo pipefail
+          app="bin/my-booklex.app"
+          nlp_dir="$app/Contents/MacOS/nlp"
+          mkdir -p "$nlp_dir"
+
+          cp nlp/main.py nlp/errors.py "$nlp_dir/"
+          cp -R nlp/analyzer nlp/parsers "$nlp_dir/"
+          find "$nlp_dir" -type d -name '__pycache__' -exec rm -rf {} +
+
+          # Relocatable standalone CPython (python-build-standalone).
+          ditto "$PY_STANDALONE_PREFIX" "$nlp_dir/python"
+
+          # Install macOS arm64 wheels for the NLP dependencies.
+          python -m pip install --disable-pip-version-check --no-compile \
+            --target "$nlp_dir/python/lib/python3.11/site-packages" \
+            --only-binary=:all: -r nlp/requirements.txt
+
+          # Re-sign ad-hoc after adding the bundled runtime.
+          xattr -cr "$app"
+          codesign --force --deep --sign - "$app"
+          codesign --verify --deep --strict "$app"
+
+      - name: Smoke test bundled NLP runtime
+        run: |
+          set -euo pipefail
+          app="bin/my-booklex.app"
+          sample="$RUNNER_TEMP/booklex-smoke.txt"
+          printf 'The quick brown fox jumps over the lazy dog. The dog sleeps.\n' > "$sample"
+          req="$(python - "$sample" <<'PY'
+          import json, sys
+          print(json.dumps({"id": "smoke", "type": "analyze_book", "file_path": sys.argv[1]}))
+          PY
+          )"
+          out="$(printf '%s\n' "$req" | "$app/Contents/MacOS/nlp/python/bin/python3" -X utf8 "$app/Contents/MacOS/nlp/main.py")"
+          echo "Response: $out"
+          printf '%s\n' "$out" | python -c '
+          import json, sys
+          r = json.load(sys.stdin)
+          assert r.get("success"), r
+          assert r["data"]["unique_lemma_count"] >= 1, r
+          '
+
+      - name: Create zip archive
+        run: |
+          set -euo pipefail
+          stage="dist/my-booklex-macos-arm64"
+          mkdir -p "$stage"
+          cp -R "bin/my-booklex.app" "$stage/"
+          cp packaging/README-macos.txt "$stage/README.txt"
+          ditto -c -k --sequesterRsrc --keepParent "$stage" "my-booklex-macos-arm64.zip"
+          ls -lh my-booklex-macos-arm64.zip
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: my-booklex-macos-arm64
+          path: my-booklex-macos-arm64.zip
+
+  release:
+    needs: [build-windows, build-macos]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Attach packages to release
         uses: softprops/action-gh-release@v2
         with:
-          files: my-booklex-windows-amd64.zip
+          files: artifacts/*/*.zip
