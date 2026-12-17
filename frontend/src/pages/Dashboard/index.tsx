@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link } from "wouter";
 import {
   BookOpen,
+  CheckCheck,
   Library,
   Loader2,
   Plus,
@@ -90,13 +91,22 @@ export default function Dashboard() {
             <Library className="size-5" />
             My BookLex
           </Link>
-          <Link
-            href="/settings"
-            className="flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
-          >
-            <Settings className="size-4" />
-            Settings
-          </Link>
+          <nav className="flex items-center gap-4">
+            <Link
+              href="/known-words"
+              className="flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
+            >
+              <CheckCheck className="size-4" />
+              Known words
+            </Link>
+            <Link
+              href="/settings"
+              className="flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
+            >
+              <Settings className="size-4" />
+              Settings
+            </Link>
+          </nav>
         </div>
       </header>
 

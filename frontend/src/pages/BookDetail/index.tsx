@@ -3,6 +3,7 @@ import { Link, useParams } from "wouter";
 import {
   ArrowLeft,
   Check,
+  CheckCheck,
   ChevronLeft,
   ChevronRight,
   Loader2,
@@ -169,13 +170,20 @@ export default function BookDetail() {
   return (
     <div className="min-h-screen bg-background text-foreground">
       <header className="border-b">
-        <div className="mx-auto flex h-14 max-w-5xl items-center px-6">
+        <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-6">
           <Link
             href="/"
             className="flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
           >
             <ArrowLeft className="size-4" />
             Back to books
+          </Link>
+          <Link
+            href="/known-words"
+            className="flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
+          >
+            <CheckCheck className="size-4" />
+            Known words
           </Link>
         </div>
       </header>

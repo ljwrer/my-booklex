@@ -3,6 +3,7 @@ import { useHashLocation } from "wouter/use-hash-location";
 import Dashboard from "./pages/Dashboard";
 import BookDetail from "./pages/BookDetail";
 import Settings from "./pages/Settings";
+import KnownWords from "./pages/KnownWords";
 
 function NotFound() {
   return (
@@ -21,6 +22,7 @@ function App() {
       <Switch>
         <Route path="/" component={Dashboard} />
         <Route path="/books/:id" component={BookDetail} />
+        <Route path="/known-words" component={KnownWords} />
         <Route path="/settings" component={Settings} />
         <Route component={NotFound} />
       </Switch>
