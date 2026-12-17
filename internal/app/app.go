@@ -7,8 +7,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/leijiawang/my-booklex/internal/models"
-	"github.com/leijiawang/my-booklex/internal/services"
+	"github.com/ljwrer/my-booklex/internal/models"
+	"github.com/ljwrer/my-booklex/internal/services"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 

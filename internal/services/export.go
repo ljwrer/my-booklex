@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/leijiawang/my-booklex/internal/models"
+	"github.com/ljwrer/my-booklex/internal/models"
 )
 
 // ListAllBookWords returns every word matching the filters, ignoring pagination.

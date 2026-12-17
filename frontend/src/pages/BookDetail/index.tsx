@@ -11,13 +11,13 @@ import {
   Loader2,
   X,
 } from "lucide-react";
-import { AppService } from "../../../bindings/github.com/leijiawang/my-booklex/internal/app";
+import { AppService } from "../../../bindings/github.com/ljwrer/my-booklex/internal/app";
 import type {
   Book,
   BookWord,
   PaginatedWords,
   WordFilters,
-} from "../../../bindings/github.com/leijiawang/my-booklex/internal/models";
+} from "../../../bindings/github.com/ljwrer/my-booklex/internal/models";
 import { Button } from "@/components/ui/button";
 
 const CEFR_LEVELS = ["A1", "A2", "B1", "B2", "C1", "C2"] as const;

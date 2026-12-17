@@ -1,4 +1,4 @@
-module github.com/leijiawang/my-booklex
+module github.com/ljwrer/my-booklex
 
 go 1.26.0
 

@@ -9,8 +9,8 @@ import {
   Settings,
   Trash2,
 } from "lucide-react";
-import { AppService } from "../../../bindings/github.com/leijiawang/my-booklex/internal/app";
-import type { Book } from "../../../bindings/github.com/leijiawang/my-booklex/internal/models";
+import { AppService } from "../../../bindings/github.com/ljwrer/my-booklex/internal/app";
+import type { Book } from "../../../bindings/github.com/ljwrer/my-booklex/internal/models";
 import { Button } from "@/components/ui/button";
 
 function errorMessage(err: unknown): string {

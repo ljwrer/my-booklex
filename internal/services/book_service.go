@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/leijiawang/my-booklex/internal/models"
+	"github.com/ljwrer/my-booklex/internal/models"
 )
 
 var (

@@ -6,10 +6,10 @@ import (
 	"os"
 	"path/filepath"
 
-	booklexapp "github.com/leijiawang/my-booklex/internal/app"
-	"github.com/leijiawang/my-booklex/internal/database"
-	"github.com/leijiawang/my-booklex/internal/nlp"
-	"github.com/leijiawang/my-booklex/internal/services"
+	booklexapp "github.com/ljwrer/my-booklex/internal/app"
+	"github.com/ljwrer/my-booklex/internal/database"
+	"github.com/ljwrer/my-booklex/internal/nlp"
+	"github.com/ljwrer/my-booklex/internal/services"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "wouter";
 import { ArrowLeft, CheckCheck, Loader2, Plus, X } from "lucide-react";
-import { AppService } from "../../../bindings/github.com/leijiawang/my-booklex/internal/app";
+import { AppService } from "../../../bindings/github.com/ljwrer/my-booklex/internal/app";
 import { Button } from "@/components/ui/button";
 
 function errorMessage(err: unknown): string {
