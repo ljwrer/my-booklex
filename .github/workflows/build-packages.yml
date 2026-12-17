@@ -119,11 +119,16 @@ jobs:
           path: my-booklex-windows-amd64.zip
 
   build-macos:
-    runs-on: macos-14
+    runs-on: macos-15
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Verify arm64 runner
+        run: |
+          uname -m
+          test "$(uname -m)" = "arm64"
 
       - name: Set up Go
         uses: actions/setup-go@v5
