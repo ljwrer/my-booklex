@@ -1,6 +1,13 @@
 import json
 import logging
+import os
 import sys
+
+# Embeddable Python distributions replace sys.path with a ._pth file, so make
+# sure modules next to this script are importable.
+_SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+if _SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPT_DIR)
 
 from analyzer.processor import analyze_text
 from errors import (

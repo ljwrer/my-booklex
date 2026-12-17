@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"runtime"
 	"sync"
 	"sync/atomic"
 )
@@ -132,7 +133,11 @@ func (r *Runner) ensureStartedLocked() error {
 	}
 
 	cmd := exec.Command(r.pythonPath, r.scriptPath)
-	cmd.Stderr = os.Stderr
+	// Windows builds use the GUI subsystem, where os.Stderr has no valid
+	// handle; attaching it would make process start fail.
+	if runtime.GOOS != "windows" {
+		cmd.Stderr = os.Stderr
+	}
 
 	stdin, err := cmd.StdinPipe()
 	if err != nil {

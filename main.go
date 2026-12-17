@@ -27,7 +27,8 @@ func main() {
 	}
 	defer db.Close()
 
-	runner := nlp.NewRunner(pythonPath(), filepath.Join("nlp", "main.py"))
+	pythonPath, scriptPath := nlpPaths()
+	runner := nlp.NewRunner(pythonPath, scriptPath)
 	defer runner.Close()
 
 	bookService := services.NewBookService(db)
@@ -70,9 +71,45 @@ func databasePath() (string, error) {
 	return filepath.Join(dir, "my-booklex", "my-booklex.db"), nil
 }
 
-func pythonPath() string {
-	if path := os.Getenv("MY_BOOKLEX_PYTHON"); path != "" {
-		return path
+// nlpPaths locates the Python interpreter and the NLP entry script. Packaged
+// builds keep both next to the executable (nlp/python on Windows); development
+// builds fall back to the project directory's nlp/.venv.
+func nlpPaths() (pythonPath, scriptPath string) {
+	baseDir := "."
+	if exe, err := os.Executable(); err == nil {
+		if resolved, err := filepath.EvalSymlinks(exe); err == nil {
+			exe = resolved
+		}
+		baseDir = filepath.Dir(exe)
 	}
-	return filepath.Join("nlp", ".venv", "bin", "python")
+
+	scriptPath = filepath.Join("nlp", "main.py")
+	for _, candidate := range []string{
+		filepath.Join(baseDir, "nlp", "main.py"),
+		filepath.Join("nlp", "main.py"),
+	} {
+		if _, err := os.Stat(candidate); err == nil {
+			scriptPath = candidate
+			break
+		}
+	}
+
+	if path := os.Getenv("MY_BOOKLEX_PYTHON"); path != "" {
+		return path, scriptPath
+	}
+
+	pythonPath = filepath.Join("nlp", ".venv", "bin", "python")
+	for _, candidate := range []string{
+		filepath.Join(baseDir, "nlp", "python", "python.exe"),
+		filepath.Join(baseDir, "nlp", "python", "bin", "python3"),
+		filepath.Join(baseDir, "nlp", ".venv", "Scripts", "python.exe"),
+		filepath.Join(baseDir, "nlp", ".venv", "bin", "python"),
+		filepath.Join("nlp", ".venv", "bin", "python"),
+		filepath.Join("nlp", ".venv", "Scripts", "python.exe"),
+	} {
+		if _, err := os.Stat(candidate); err == nil {
+			return candidate, scriptPath
+		}
+	}
+	return pythonPath, scriptPath
 }

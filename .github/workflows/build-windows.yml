@@ -1,0 +1,125 @@
+name: Build Windows package
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.2
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install wails3
+        shell: pwsh
+        run: |
+          go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0
+          $goBin = Join-Path (go env GOPATH) 'bin'
+          $goBin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Build Windows executable
+        shell: pwsh
+        run: wails3 task build GOOS=windows ARCH=amd64
+
+      - name: Bundle Python runtime and NLP dependencies
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $stage = 'dist\my-booklex-windows-amd64'
+          $pyDir = "$stage\nlp\python"
+          New-Item -ItemType Directory -Force $pyDir | Out-Null
+
+          # Embeddable Python 3.11 so the friend does not need Python installed.
+          Invoke-WebRequest -Uri 'https://www.python.org/ftp/python/3.11.9/python-3.11.9-embed-amd64.zip' -OutFile 'python-embed.zip'
+          Expand-Archive -Path 'python-embed.zip' -DestinationPath $pyDir -Force
+
+          # Install Windows wheels for the NLP dependencies into the bundled runtime.
+          python -m pip install --disable-pip-version-check --no-compile `
+            --target "$pyDir\Lib\site-packages" `
+            --only-binary=:all: -r nlp\requirements.txt
+          if ($LASTEXITCODE -ne 0) { throw "pip install failed" }
+
+          # Enable site-packages in the embeddable distribution.
+          $pth = "$pyDir\python311._pth"
+          (Get-Content $pth) -replace '^#import site', 'import site' | Set-Content $pth -Encoding ascii
+
+          # Copy the NLP scripts (no virtualenv, caches, or tests).
+          Copy-Item nlp\main.py, nlp\errors.py "$stage\nlp\"
+          Copy-Item nlp\analyzer, nlp\parsers "$stage\nlp\" -Recurse
+          Get-ChildItem "$stage\nlp" -Recurse -Directory -Filter '__pycache__' | Remove-Item -Recurse -Force
+
+          # Copy the app executable and usage notes.
+          Copy-Item bin\my-booklex.exe "$stage\my-booklex.exe"
+          Copy-Item packaging\README-windows.txt "$stage\README.txt"
+
+      - name: Smoke test bundled NLP runtime
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $stage = 'dist\my-booklex-windows-amd64'
+          $sample = Join-Path $env:TEMP 'booklex-smoke.txt'
+          Set-Content -Path $sample -Value 'The quick brown fox jumps over the lazy dog. The dog sleeps.' -Encoding utf8
+          $req = @{ id = 'smoke'; type = 'analyze_book'; file_path = $sample } | ConvertTo-Json -Compress
+          $out = $req | & "$stage\nlp\python\python.exe" -X utf8 "$stage\nlp\main.py"
+          Write-Host "Response: $out"
+          $parsed = ($out | Out-String) | ConvertFrom-Json
+          if (-not $parsed.success) { throw "NLP smoke test failed: $out" }
+          if ($parsed.data.unique_lemma_count -lt 1) { throw "NLP smoke test returned no words" }
+
+      - name: Create zip archive
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $stage = 'dist\my-booklex-windows-amd64'
+          $zip = 'my-booklex-windows-amd64.zip'
+          $sevenZip = 'C:\Program Files\7-Zip\7z.exe'
+          if (Test-Path $sevenZip) {
+            Push-Location $stage
+            & $sevenZip a -tzip -mx=6 "..\..\$zip" *
+            if ($LASTEXITCODE -ne 0) { throw "7z failed" }
+            Pop-Location
+          } else {
+            Compress-Archive -Path "$stage\*" -DestinationPath $zip -Force
+          }
+          Get-Item $zip | Format-List Name, Length
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: my-booklex-windows-amd64
+          path: my-booklex-windows-amd64.zip
+
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: my-booklex-windows-amd64.zip
