@@ -173,7 +173,7 @@ jobs:
         run: |
           set -euo pipefail
           app="bin/my-booklex.app"
-          nlp_dir="$app/Contents/MacOS/nlp"
+          nlp_dir="$app/Contents/Resources/nlp"
           mkdir -p "$nlp_dir"
 
           cp nlp/main.py nlp/errors.py "$nlp_dir/"
@@ -204,7 +204,7 @@ jobs:
           print(json.dumps({"id": "smoke", "type": "analyze_book", "file_path": sys.argv[1]}))
           PY
           )"
-          out="$(printf '%s\n' "$req" | "$app/Contents/MacOS/nlp/python/bin/python3" -X utf8 "$app/Contents/MacOS/nlp/main.py")"
+          out="$(printf '%s\n' "$req" | "$app/Contents/Resources/nlp/python/bin/python3" -X utf8 "$app/Contents/Resources/nlp/main.py")"
           echo "Response: $out"
           printf '%s\n' "$out" | python -c '
           import json, sys

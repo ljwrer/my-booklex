@@ -72,7 +72,8 @@ func databasePath() (string, error) {
 }
 
 // nlpPaths locates the Python interpreter and the NLP entry script. Packaged
-// builds keep both next to the executable (nlp/python on Windows); development
+// Windows builds keep both in nlp/ next to the executable; packaged macOS
+// builds keep them in Contents/Resources/nlp of the app bundle. Development
 // builds fall back to the project directory's nlp/.venv.
 func nlpPaths() (pythonPath, scriptPath string) {
 	baseDir := "."
@@ -83,11 +84,15 @@ func nlpPaths() (pythonPath, scriptPath string) {
 		baseDir = filepath.Dir(exe)
 	}
 
+	nlpRoots := []string{
+		filepath.Join(baseDir, "nlp"),
+		filepath.Join(baseDir, "..", "Resources", "nlp"),
+		filepath.Join("nlp"),
+	}
+
 	scriptPath = filepath.Join("nlp", "main.py")
-	for _, candidate := range []string{
-		filepath.Join(baseDir, "nlp", "main.py"),
-		filepath.Join("nlp", "main.py"),
-	} {
+	for _, root := range nlpRoots {
+		candidate := filepath.Join(root, "main.py")
 		if _, err := os.Stat(candidate); err == nil {
 			scriptPath = candidate
 			break
@@ -99,16 +104,16 @@ func nlpPaths() (pythonPath, scriptPath string) {
 	}
 
 	pythonPath = filepath.Join("nlp", ".venv", "bin", "python")
-	for _, candidate := range []string{
-		filepath.Join(baseDir, "nlp", "python", "python.exe"),
-		filepath.Join(baseDir, "nlp", "python", "bin", "python3"),
-		filepath.Join(baseDir, "nlp", ".venv", "Scripts", "python.exe"),
-		filepath.Join(baseDir, "nlp", ".venv", "bin", "python"),
-		filepath.Join("nlp", ".venv", "bin", "python"),
-		filepath.Join("nlp", ".venv", "Scripts", "python.exe"),
-	} {
-		if _, err := os.Stat(candidate); err == nil {
-			return candidate, scriptPath
+	for _, root := range nlpRoots {
+		for _, candidate := range []string{
+			filepath.Join(root, "python", "python.exe"),
+			filepath.Join(root, "python", "bin", "python3"),
+			filepath.Join(root, ".venv", "Scripts", "python.exe"),
+			filepath.Join(root, ".venv", "bin", "python"),
+		} {
+			if _, err := os.Stat(candidate); err == nil {
+				return candidate, scriptPath
+			}
 		}
 	}
 	return pythonPath, scriptPath

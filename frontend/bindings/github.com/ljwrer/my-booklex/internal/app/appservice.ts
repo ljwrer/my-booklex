@@ -19,7 +19,7 @@ import * as models$0 from "../models/models.js";
 import * as $models from "./models.js";
 
 export function DeleteBook(bookID: number): $CancellablePromise<void> {
-    return $Call.ByID(2858957299, bookID);
+    return $Call.ByID(29383822, bookID);
 }
 
 /**
@@ -27,7 +27,7 @@ export function DeleteBook(bookID: number): $CancellablePromise<void> {
  * Returns the chosen file path, or an empty string if the user cancelled.
  */
 export function ExportBookWords(bookID: number, filters: models$0.WordFilters): $CancellablePromise<string> {
-    return $Call.ByID(2482748967, bookID, filters);
+    return $Call.ByID(3446208036, bookID, filters);
 }
 
 /**
@@ -36,31 +36,31 @@ export function ExportBookWords(bookID: number, filters: models$0.WordFilters): 
  * Returns the chosen file path, or an empty string if the user cancelled.
  */
 export function ExportBookWordsTXT(bookID: number, filters: models$0.WordFilters): $CancellablePromise<string> {
-    return $Call.ByID(1525687925, bookID, filters);
+    return $Call.ByID(2650695460, bookID, filters);
 }
 
 export function GetBook(bookID: number): $CancellablePromise<models$0.Book | null> {
-    return $Call.ByID(173321286, bookID);
+    return $Call.ByID(3480811865, bookID);
 }
 
 export function ListBookWords(bookID: number, filters: models$0.WordFilters): $CancellablePromise<models$0.PaginatedWords | null> {
-    return $Call.ByID(2250217073, bookID, filters);
+    return $Call.ByID(2995227962, bookID, filters);
 }
 
 export function ListBooks(): $CancellablePromise<models$0.Book[] | null> {
-    return $Call.ByID(1862782993);
+    return $Call.ByID(1637640850);
 }
 
 export function ListKnownWords(): $CancellablePromise<string[] | null> {
-    return $Call.ByID(1504861333);
+    return $Call.ByID(1551361096);
 }
 
 export function MarkWordKnown(lemma: string): $CancellablePromise<void> {
-    return $Call.ByID(213657987, lemma);
+    return $Call.ByID(1706502184, lemma);
 }
 
 export function MarkWordsKnown(lemmas: string[] | null): $CancellablePromise<void> {
-    return $Call.ByID(38680060, lemmas);
+    return $Call.ByID(103413813, lemmas);
 }
 
 /**
@@ -68,21 +68,21 @@ export function MarkWordsKnown(lemmas: string[] | null): $CancellablePromise<voi
  * when a book with the same title exists, analyzes the file, and saves it.
  */
 export function SelectAndAnalyzeBook(): $CancellablePromise<$models.AnalyzeBookResult | null> {
-    return $Call.ByID(3340757631);
+    return $Call.ByID(1380660818);
 }
 
 export function SetWordStatus(lemma: string, status: string): $CancellablePromise<void> {
-    return $Call.ByID(3524531605, lemma, status);
+    return $Call.ByID(1789825130, lemma, status);
 }
 
 export function SetWordsStatus(lemmas: string[] | null, status: string): $CancellablePromise<void> {
-    return $Call.ByID(1403514674, lemmas, status);
+    return $Call.ByID(3450508451, lemmas, status);
 }
 
 export function UnmarkWordKnown(lemma: string): $CancellablePromise<void> {
-    return $Call.ByID(1528615114, lemma);
+    return $Call.ByID(3442528729, lemma);
 }
 
 export function UnmarkWordsKnown(lemmas: string[] | null): $CancellablePromise<void> {
-    return $Call.ByID(156339047, lemmas);
+    return $Call.ByID(2755103266, lemmas);
 }
