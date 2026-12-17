@@ -17,7 +17,8 @@ My BookLex 是一个本地优先的个人桌面应用，用于分析英文书籍
 预编译包发布在 [Releases](https://github.com/ljwrer/my-booklex/releases) 页面，无需安装 Python，运行环境已随程序打包。
 
 - **Windows**：下载 `my-booklex-windows-amd64.zip`，完整解压后双击 `my-booklex.exe`。
-- **macOS（Apple Silicon）**：下载 `my-booklex-macos-arm64.zip`，解压后将 `my-booklex.app` 拖入"应用程序"。首次打开若被系统拦截，请右键点击应用选择"打开"，或执行：
+- **macOS（Apple Silicon）**：下载 `my-booklex-macos-arm64.zip`，解压后将 `my-booklex.app` 拖入"应用程序"。
+- **macOS（Intel）**：下载 `my-booklex-macos-amd64.zip`，操作方式同上。首次打开若被系统拦截，请右键点击应用选择"打开"，或执行：
 
   ```bash
   xattr -dr com.apple.quarantine /Applications/my-booklex.app
@@ -91,7 +92,7 @@ wails3 task build
 推送到 `v*` 标签（或在 GitHub Actions 页面手动触发 `Build desktop packages` 工作流）会自动完成：
 
 1. 在 Windows runner 上编译 `my-booklex.exe` 并组装 `my-booklex-windows-amd64.zip`；
-2. 在 macOS runner（Apple Silicon）上编译 `my-booklex.app` 并组装 `my-booklex-macos-arm64.zip`；
+2. 在 macOS runner 上分别编译 Apple Silicon 与 Intel 版本的 `my-booklex.app`，组装为 `my-booklex-macos-arm64.zip` 与 `my-booklex-macos-amd64.zip`；
 3. 两个包都会内置独立的 Python 3.11 运行时与 NLP 依赖，并在打包前跑一次真实 NLP 冒烟测试；
 4. 上传为 workflow artifacts，并在标签构建时自动附加到对应的 GitHub Release。
 

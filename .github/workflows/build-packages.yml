@@ -119,16 +119,26 @@ jobs:
           path: my-booklex-windows-amd64.zip
 
   build-macos:
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+            uname: arm64
+          - runner: macos-15-intel
+            arch: amd64
+            uname: x86_64
+    runs-on: ${{ matrix.runner }}
 
     steps:
       - name: Checkout
         uses: actions/checkout@v5
 
-      - name: Verify arm64 runner
+      - name: Verify runner architecture
         run: |
           uname -m
-          test "$(uname -m)" = "arm64"
+          test "$(uname -m)" = "${{ matrix.uname }}"
 
       - name: Set up Go
         uses: actions/setup-go@v6
@@ -167,7 +177,7 @@ jobs:
           echo "PY_STANDALONE_PREFIX=$prefix" >> "$GITHUB_ENV"
 
       - name: Build macOS app bundle
-        run: wails3 task package GOOS=darwin ARCH=arm64
+        run: wails3 task package GOOS=darwin ARCH=${{ matrix.arch }}
 
       - name: Bundle Python runtime and NLP dependencies into app
         run: |
@@ -183,7 +193,7 @@ jobs:
           # Relocatable standalone CPython (python-build-standalone).
           ditto "$PY_STANDALONE_PREFIX" "$nlp_dir/python"
 
-          # Install macOS arm64 wheels for the NLP dependencies.
+          # Install matching macOS wheels for the NLP dependencies.
           python -m pip install --disable-pip-version-check --no-compile \
             --target "$nlp_dir/python/lib/python3.11/site-packages" \
             --only-binary=:all: -r nlp/requirements.txt
@@ -216,18 +226,19 @@ jobs:
       - name: Create zip archive
         run: |
           set -euo pipefail
-          stage="dist/my-booklex-macos-arm64"
+          artifact="my-booklex-macos-${{ matrix.arch }}"
+          stage="dist/$artifact"
           mkdir -p "$stage"
           cp -R "bin/my-booklex.app" "$stage/"
           cp packaging/README-macos.txt "$stage/README.txt"
-          ditto -c -k --sequesterRsrc --keepParent "$stage" "my-booklex-macos-arm64.zip"
-          ls -lh my-booklex-macos-arm64.zip
+          ditto -c -k --sequesterRsrc --keepParent "$stage" "$artifact.zip"
+          ls -lh "$artifact.zip"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v6
         with:
-          name: my-booklex-macos-arm64
-          path: my-booklex-macos-arm64.zip
+          name: my-booklex-macos-${{ matrix.arch }}
+          path: my-booklex-macos-${{ matrix.arch }}.zip
 
   release:
     needs: [build-windows, build-macos]
