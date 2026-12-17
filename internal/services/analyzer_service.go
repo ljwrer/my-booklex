@@ -26,7 +26,7 @@ func NewAnalyzerService(runner *nlp.Runner, books *BookService) *AnalyzerService
 // the book. Title is the filename without extension. Overwrite controls
 // duplicate-title handling in BookService.
 func (s *AnalyzerService) AnalyzeFile(filePath string, overwrite bool) (*models.Book, error) {
-	title := titleFromPath(filePath)
+	title := TitleFromPath(filePath)
 	if title == "" {
 		return nil, fmt.Errorf("%w: cannot derive book title from file name", ErrInvalidInput)
 	}
@@ -62,7 +62,8 @@ func (e *AnalysisError) Error() string {
 	return fmt.Sprintf("%s: %s", e.Code, e.Message)
 }
 
-func titleFromPath(filePath string) string {
+// TitleFromPath derives a book title from the filename without extension.
+func TitleFromPath(filePath string) string {
 	base := filepath.Base(filePath)
 	ext := filepath.Ext(base)
 	return strings.TrimSpace(strings.TrimSuffix(base, ext))

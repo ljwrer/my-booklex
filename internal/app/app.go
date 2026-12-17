@@ -1,1 +1,129 @@
 package app
+
+import (
+	"errors"
+	"fmt"
+	"sync"
+
+	"github.com/leijiawang/my-booklex/internal/models"
+	"github.com/leijiawang/my-booklex/internal/services"
+	"github.com/wailsapp/wails/v3/pkg/application"
+)
+
+// AnalyzeBookResult is returned by SelectAndAnalyzeBook.
+type AnalyzeBookResult struct {
+	Cancelled bool         `json:"cancelled"`
+	Book      *models.Book `json:"book"`
+}
+
+// AppService exposes book management operations to the frontend.
+type AppService struct {
+	books    *services.BookService
+	analyzer *services.AnalyzerService
+	mu       sync.Mutex
+}
+
+func NewAppService(books *services.BookService, analyzer *services.AnalyzerService) *AppService {
+	return &AppService{books: books, analyzer: analyzer}
+}
+
+// SelectAndAnalyzeBook opens a file picker, asks for overwrite confirmation
+// when a book with the same title exists, analyzes the file, and saves it.
+func (s *AppService) SelectAndAnalyzeBook() (*AnalyzeBookResult, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	wailsApp := application.Get()
+	if wailsApp == nil {
+		return nil, errors.New("application is not initialized")
+	}
+
+	path, err := wailsApp.Dialog.OpenFile().
+		SetTitle("Select a book").
+		AddFilter("Books (*.epub, *.txt)", "*.epub;*.txt").
+		PromptForSingleSelection()
+	if err != nil {
+		return nil, fmt.Errorf("open file dialog: %w", err)
+	}
+	if path == "" {
+		return &AnalyzeBookResult{Cancelled: true}, nil
+	}
+
+	title := services.TitleFromPath(path)
+	exists, err := s.books.HasTitle(title)
+	if err != nil {
+		return nil, fmt.Errorf("check existing book: %w", err)
+	}
+
+	overwrite := false
+	if exists {
+		if !confirmOverwrite(title) {
+			return &AnalyzeBookResult{Cancelled: true}, nil
+		}
+		overwrite = true
+	}
+
+	book, err := s.analyzer.AnalyzeFile(path, overwrite)
+	if err != nil {
+		return nil, formatServiceError(err)
+	}
+
+	return &AnalyzeBookResult{Cancelled: false, Book: book}, nil
+}
+
+func (s *AppService) ListBooks() ([]models.Book, error) {
+	books, err := s.books.ListBooks()
+	if err != nil {
+		return nil, formatServiceError(err)
+	}
+	return books, nil
+}
+
+func (s *AppService) GetBook(bookID int64) (*models.Book, error) {
+	book, err := s.books.GetBook(bookID)
+	if err != nil {
+		return nil, formatServiceError(err)
+	}
+	return book, nil
+}
+
+func (s *AppService) DeleteBook(bookID int64) error {
+	if err := s.books.DeleteBook(bookID); err != nil {
+		return formatServiceError(err)
+	}
+	return nil
+}
+
+func confirmOverwrite(title string) bool {
+	chosen := make(chan bool, 1)
+
+	dialog := application.Get().Dialog.Question().
+		SetTitle("Book already exists").
+		SetMessage(fmt.Sprintf("A book with this title already exists. Do you want to overwrite it?\n\n%s", title))
+
+	cancelBtn := dialog.AddButton("Cancel")
+	cancelBtn.OnClick(func() { chosen <- false })
+	overwriteBtn := dialog.AddButton("Overwrite")
+	overwriteBtn.OnClick(func() { chosen <- true })
+
+	dialog.SetDefaultButton(overwriteBtn).SetCancelButton(cancelBtn)
+	dialog.Show()
+
+	return <-chosen
+}
+
+func formatServiceError(err error) error {
+	var analysisErr *services.AnalysisError
+	switch {
+	case errors.As(err, &analysisErr):
+		return fmt.Errorf("%s", analysisErr.Error())
+	case errors.Is(err, services.ErrDuplicateTitle):
+		return errors.New("DUPLICATE_TITLE: " + err.Error())
+	case errors.Is(err, services.ErrBookNotFound):
+		return errors.New("NOT_FOUND: " + err.Error())
+	case errors.Is(err, services.ErrInvalidInput), errors.Is(err, services.ErrInvalidAnalysis):
+		return errors.New("INVALID_INPUT: " + err.Error())
+	default:
+		return err
+	}
+}

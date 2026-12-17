@@ -232,3 +232,30 @@ func validateLemmaStats(words []models.LemmaStat) ([]models.LemmaStat, int, erro
 
 	return normalized, total, nil
 }
+
+// HasTitle reports whether a book with the same title (trimmed, case-insensitive)
+// already exists.
+func (s *BookService) HasTitle(title string) (bool, error) {
+	trimmed := strings.TrimSpace(title)
+	if trimmed == "" {
+		return false, nil
+	}
+	rows, err := s.db.Query(`SELECT title FROM books`)
+	if err != nil {
+		return false, fmt.Errorf("query titles: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var existing string
+		if err := rows.Scan(&existing); err != nil {
+			return false, fmt.Errorf("scan title: %w", err)
+		}
+		if strings.EqualFold(strings.TrimSpace(existing), trimmed) {
+			return true, nil
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return false, fmt.Errorf("iterate titles: %w", err)
+	}
+	return false, nil
+}
