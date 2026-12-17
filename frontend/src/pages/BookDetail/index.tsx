@@ -7,6 +7,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  FileText,
   Loader2,
   X,
 } from "lucide-react";
@@ -30,7 +31,8 @@ const CEFR_BADGE: Record<string, string> = {
   C2: "bg-rose-100 text-rose-800",
 };
 
-type KnownStatus = "all" | "known" | "unknown";
+type WordStatus = "known" | "unknown" | "unmarked";
+type KnownStatus = "all" | WordStatus;
 
 function getPageItems(current: number, total: number): (number | "ellipsis")[] {
   if (total <= 7) {
@@ -68,7 +70,10 @@ export default function BookDetail() {
   const bookId = Number(params.id);
 
   const [book, setBook] = useState<Book | null>(null);
-  const [unknownCount, setUnknownCount] = useState<number | null>(null);
+  const [statusCounts, setStatusCounts] = useState<{
+    unknown: number;
+    unmarked: number;
+  } | null>(null);
   const [words, setWords] = useState<PaginatedWords | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -79,8 +84,8 @@ export default function BookDetail() {
   const [page, setPage] = useState(1);
   const [pendingLemmas, setPendingLemmas] = useState<Set<string>>(new Set());
   const [selectedLemmas, setSelectedLemmas] = useState<Set<string>>(new Set());
-  const [bulkPending, setBulkPending] = useState<"known" | "unknown" | null>(null);
-  const [exporting, setExporting] = useState(false);
+  const [bulkPending, setBulkPending] = useState<WordStatus | null>(null);
+  const [exporting, setExporting] = useState<"csv" | "txt" | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const minCount = (() => {
@@ -107,29 +112,35 @@ export default function BookDetail() {
     };
   }, [bookId]);
 
-  const loadUnknownCount = useCallback(async () => {
+  const loadStatusCounts = useCallback(async () => {
     if (!Number.isInteger(bookId) || bookId <= 0) return;
     try {
-      const result = await AppService.ListBookWords(bookId, {
+      const base: WordFilters = {
         cefrLevels: null,
         minCount: 0,
         knownStatus: "unknown",
         page: 1,
         pageSize: 1,
+      };
+      const [unknownResult, unmarkedResult] = await Promise.all([
+        AppService.ListBookWords(bookId, base),
+        AppService.ListBookWords(bookId, { ...base, knownStatus: "unmarked" }),
+      ]);
+      setStatusCounts({
+        unknown: unknownResult?.total ?? 0,
+        unmarked: unmarkedResult?.total ?? 0,
       });
-      setUnknownCount(result?.total ?? 0);
     } catch {
-      // Keep the previously displayed count on failure.
+      // Keep the previously displayed counts on failure.
     }
   }, [bookId]);
 
   useEffect(() => {
-    void loadUnknownCount();
-  }, [loadUnknownCount]);
+    void loadStatusCounts();
+  }, [loadStatusCounts]);
 
   const loadWords = useCallback(async () => {
     if (!Number.isInteger(bookId) || bookId <= 0) return;
-    setLoading(true);
     setError(null);
     try {
       const filters: WordFilters = {
@@ -163,7 +174,8 @@ export default function BookDetail() {
     );
   };
 
-  const toggleKnown = async (word: BookWord) => {
+  const handleSetStatus = async (word: BookWord, newStatus: WordStatus) => {
+    if (word.status === newStatus) return;
     setPendingLemmas((prev) => new Set(prev).add(word.lemma));
     setSelectedLemmas((prev) => {
       if (!prev.has(word.lemma)) return prev;
@@ -173,12 +185,26 @@ export default function BookDetail() {
     });
     setError(null);
     try {
-      if (word.isKnown) {
-        await AppService.UnmarkWordKnown(word.lemma);
+      await AppService.SetWordStatus(word.lemma, newStatus);
+
+      const stillMatches =
+        knownStatus === "all" || knownStatus === newStatus;
+      if (stillMatches) {
+        setWords((prev) => {
+          if (!prev) return prev;
+          return {
+            ...prev,
+            items: (prev.items ?? []).map((item) =>
+              item.lemma === word.lemma
+                ? { ...item, status: newStatus }
+                : item,
+            ),
+          };
+        });
       } else {
-        await AppService.MarkWordKnown(word.lemma);
+        await loadWords();
       }
-      await Promise.all([loadWords(), loadUnknownCount()]);
+      await loadStatusCounts();
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -230,42 +256,42 @@ export default function BookDetail() {
     });
   };
 
-  const handleExport = async () => {
+  const handleExport = async (format: "csv" | "txt") => {
     if (!Number.isInteger(bookId) || bookId <= 0) return;
-    setExporting(true);
+    setExporting(format);
     setError(null);
     setNotice(null);
     try {
-      const path = await AppService.ExportBookWords(bookId, {
+      const filters: WordFilters = {
         cefrLevels: selectedLevels.length > 0 ? selectedLevels : null,
         minCount,
         knownStatus,
         page: 1,
         pageSize: 50,
-      });
+      };
+      const path =
+        format === "csv"
+          ? await AppService.ExportBookWords(bookId, filters)
+          : await AppService.ExportBookWordsTXT(bookId, filters);
       if (path) {
         setNotice(`Exported matching words to ${path}`);
       }
     } catch (err) {
       setError(errorMessage(err));
     } finally {
-      setExporting(false);
+      setExporting(null);
     }
   };
 
-  const handleBulkMark = async (markKnown: boolean) => {
+  const handleBulkStatus = async (newStatus: WordStatus) => {
     const lemmas = [...selectedLemmas];
     if (lemmas.length === 0) return;
-    setBulkPending(markKnown ? "known" : "unknown");
+    setBulkPending(newStatus);
     setError(null);
     try {
-      if (markKnown) {
-        await AppService.MarkWordsKnown(lemmas);
-      } else {
-        await AppService.UnmarkWordsKnown(lemmas);
-      }
+      await AppService.SetWordsStatus(lemmas, newStatus);
       setSelectedLemmas(new Set());
-      await Promise.all([loadWords(), loadUnknownCount()]);
+      await Promise.all([loadWords(), loadStatusCounts()]);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -305,27 +331,48 @@ export default function BookDetail() {
                 {book.wordCount.toLocaleString()} words ·{" "}
                 {book.uniqueLemmaCount.toLocaleString()} unique lemmas ·{" "}
                 <span className="font-medium text-foreground">
-                  {unknownCount === null
+                  {statusCounts === null
                     ? "…"
-                    : unknownCount.toLocaleString()}
+                    : statusCounts.unknown.toLocaleString()}
                 </span>{" "}
-                unknown
+                unknown ·{" "}
+                <span className="font-medium text-foreground">
+                  {statusCounts === null
+                    ? "…"
+                    : statusCounts.unmarked.toLocaleString()}
+                </span>{" "}
+                unmarked
               </p>
             )}
           </div>
-          <Button
-            variant="outline"
-            onClick={handleExport}
-            disabled={exporting || loading}
-            title="Export all words matching the current filters to CSV"
-          >
-            {exporting ? (
-              <Loader2 className="size-4 animate-spin" />
-            ) : (
-              <Download className="size-4" />
-            )}
-            {exporting ? "Exporting..." : "Export CSV"}
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              onClick={() => handleExport("csv")}
+              disabled={exporting !== null || loading}
+              title="Export all words matching the current filters to CSV"
+            >
+              {exporting === "csv" ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <Download className="size-4" />
+              )}
+              {exporting === "csv" ? "Exporting..." : "Export CSV"}
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => handleExport("txt")}
+              disabled={exporting !== null || loading}
+              title="Export all matching words as a compact comma-separated TXT for AI"
+            >
+              {exporting === "txt" ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <FileText className="size-4" />
+              )}
+              {exporting === "txt" ? "Exporting..." : "Export TXT"}
+            </Button>
+          </div>
         </div>
 
         {error && (
@@ -396,16 +443,17 @@ export default function BookDetail() {
 
             <div>
               <div className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                Known status
+                Word status
               </div>
               <div
                 className="inline-flex rounded-lg border bg-background p-0.5"
                 role="group"
-                aria-label="Known status"
+                aria-label="Word status"
               >
                 {(
                   [
                     ["all", "All"],
+                    ["unmarked", "Unmarked"],
                     ["unknown", "Unknown"],
                     ["known", "Known"],
                   ] as const
@@ -470,7 +518,7 @@ export default function BookDetail() {
             <Button
               size="sm"
               disabled={selectedLemmas.size === 0 || bulkPending !== null}
-              onClick={() => handleBulkMark(true)}
+              onClick={() => handleBulkStatus("known")}
             >
               {bulkPending === "known" ? (
                 <Loader2 className="size-3.5 animate-spin" />
@@ -483,7 +531,7 @@ export default function BookDetail() {
               variant="outline"
               size="sm"
               disabled={selectedLemmas.size === 0 || bulkPending !== null}
-              onClick={() => handleBulkMark(false)}
+              onClick={() => handleBulkStatus("unknown")}
             >
               {bulkPending === "unknown" ? (
                 <Loader2 className="size-3.5 animate-spin" />
@@ -521,7 +569,7 @@ export default function BookDetail() {
                 <th className="px-5 py-3 font-medium">Lemma</th>
                 <th className="w-28 px-5 py-3 font-medium">CEFR</th>
                 <th className="w-28 px-5 py-3 text-right font-medium">Count</th>
-                <th className="w-36 px-5 py-3 text-right font-medium">Known</th>
+                <th className="w-44 px-5 py-3 text-right font-medium">Status</th>
               </tr>
             </thead>
             <tbody>
@@ -575,24 +623,37 @@ export default function BookDetail() {
                         {word.count.toLocaleString()}
                       </td>
                       <td className="px-5 py-2.5 text-right">
-                        <Button
-                          variant={word.isKnown ? "secondary" : "outline"}
-                          size="sm"
-                          disabled={pending || bulkPending !== null}
-                          onClick={() => toggleKnown(word)}
-                          title={
-                            word.isKnown
-                              ? "Click to mark as unknown"
-                              : "Mark as known"
-                          }
-                        >
-                          {pending ? (
-                            <Loader2 className="size-3.5 animate-spin" />
-                          ) : word.isKnown ? (
-                            <Check className="size-3.5" />
-                          ) : null}
-                          {word.isKnown ? "Known" : "Mark known"}
-                        </Button>
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          {pending && (
+                            <Loader2 className="size-3.5 animate-spin text-muted-foreground" />
+                          )}
+                          <Button
+                            size="xs"
+                            variant={word.status === "known" ? "default" : "outline"}
+                            disabled={pending || bulkPending !== null}
+                            onClick={() => handleSetStatus(word, "known")}
+                            className={
+                              word.status === "known"
+                                ? "bg-emerald-600 text-white hover:bg-emerald-600/90"
+                                : ""
+                            }
+                          >
+                            认识
+                          </Button>
+                          <Button
+                            size="xs"
+                            variant={word.status === "unknown" ? "default" : "outline"}
+                            disabled={pending || bulkPending !== null}
+                            onClick={() => handleSetStatus(word, "unknown")}
+                            className={
+                              word.status === "unknown"
+                                ? "bg-rose-600 text-white hover:bg-rose-600/90"
+                                : ""
+                            }
+                          >
+                            不认识
+                          </Button>
+                        </div>
                       </td>
                     </tr>
                   );

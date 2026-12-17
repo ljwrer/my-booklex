@@ -59,7 +59,43 @@ func createTables(db *sql.DB) error {
 		return fmt.Errorf("create tables: %w", err)
 	}
 
+	if err := migrateLegacyKnownWords(db); err != nil {
+		return fmt.Errorf("migrate legacy known words: %w", err)
+	}
+
 	return nil
+}
+
+// migrateLegacyKnownWords moves rows from the old known_words table into
+// word_status as status 'known' and drops the old table. It is a no-op when
+// known_words does not exist.
+func migrateLegacyKnownWords(db *sql.DB) error {
+	var count int
+	if err := db.QueryRow(
+		`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'known_words'`,
+	).Scan(&count); err != nil {
+		return err
+	}
+	if count == 0 {
+		return nil
+	}
+
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	if _, err := tx.Exec(
+		`INSERT OR IGNORE INTO word_status (language, lemma, status, updated_at)
+		 SELECT language, lemma, 'known', created_at FROM known_words`,
+	); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DROP TABLE known_words`); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // buildDSN builds a modernc.org/sqlite DSN with per-connection pragmas:

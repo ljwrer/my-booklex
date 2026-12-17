@@ -14,12 +14,13 @@ export interface Book {
 
 /**
  * BookWord is a vocabulary entry shown for a book.
+ * Status is "known", "unknown", or "unmarked".
  */
 export interface BookWord {
     "lemma": string;
     "cefrLevel": string | null;
     "count": number;
-    "isKnown": boolean;
+    "status": string;
 }
 
 /**
@@ -35,6 +36,7 @@ export interface PaginatedWords {
 /**
  * WordFilters controls vocabulary querying for a book.
  * Zero values mean "not set" for MinCount, Page, and PageSize.
+ * KnownStatus accepts "all", "known", "unknown", or "unmarked".
  */
 export interface WordFilters {
     "cefrLevels": string[] | null;

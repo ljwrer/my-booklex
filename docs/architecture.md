@@ -38,7 +38,7 @@ Go communicates with Python through a local subprocess using JSON Lines over std
 8. Go sets the book title to the filename without its extension.
 9. If a book with the same title already exists (compare trimmed titles case-insensitively), Go shows a native confirmation prompt: "A book with this title already exists. Do you want to overwrite it?"
    - User cancels: return `{ cancelled: true, book: null }`, keep the existing book unchanged.
-   - User confirms: in one transaction, delete the existing book (its lemma stats are removed via `ON DELETE CASCADE`) and insert the new book with its statistics. Known words are not affected. Statistics are replaced, not merged.
+   - User confirms: in one transaction, delete the existing book (its lemma stats are removed via `ON DELETE CASCADE`) and insert the new book with its statistics. Word statuses are not affected. Statistics are replaced, not merged.
 10. Go returns `{ cancelled: false, book }`.
 
 ## 5. NLP Rules
@@ -76,7 +76,7 @@ Store only:
 
 Do not store original files, extracted text, individual tokens, original word forms, or intermediate NLP results.
 
-Known status is global: marking/unmarking a word affects all books. Deleting a book never modifies `known_words`. Marking is allowed for lemmas that never appeared in any book.
+Word status is global with three states: `known` (认识), `unknown` (不认识), and `unmarked` (未标记, the default). Changing a word's status affects all books. Deleting a book never modifies `word_status`. Marking is allowed for lemmas that never appeared in any book.
 
 CEFR lookup failures are stored as `NULL`.
 

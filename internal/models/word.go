@@ -2,6 +2,7 @@ package models
 
 // WordFilters controls vocabulary querying for a book.
 // Zero values mean "not set" for MinCount, Page, and PageSize.
+// KnownStatus accepts "all", "known", "unknown", or "unmarked".
 type WordFilters struct {
 	CEFRLevels  []string `json:"cefrLevels"`
 	MinCount    int      `json:"minCount"`
@@ -11,11 +12,12 @@ type WordFilters struct {
 }
 
 // BookWord is a vocabulary entry shown for a book.
+// Status is "known", "unknown", or "unmarked".
 type BookWord struct {
 	Lemma     string  `json:"lemma"`
 	CEFRLevel *string `json:"cefrLevel"`
 	Count     int     `json:"count"`
-	IsKnown   bool    `json:"isKnown"`
+	Status    string  `json:"status"`
 }
 
 // PaginatedWords is a page of vocabulary entries.

@@ -65,7 +65,7 @@ Deletes a book and its statistics. Global known words remain unchanged.
 interface WordFilters {
   cefrLevels?: string[];
   minCount?: number;
-  knownStatus?: "all" | "known" | "unknown";
+  knownStatus?: "all" | "known" | "unknown" | "unmarked";
   page?: number;
   pageSize?: number;
 }
@@ -74,7 +74,7 @@ interface BookWord {
   lemma: string;
   cefrLevel: string | null;
   count: number;
-  isKnown: boolean;
+  status: "known" | "unknown" | "unmarked";
 }
 
 interface PaginatedWords {
@@ -89,22 +89,27 @@ Rules:
 
 - `cefrLevels` empty/omitted = no restriction.
 - `minCount` omitted = no restriction.
-- `knownStatus` defaults to `"all"`; `"unknown"` does not exclude words with `cefrLevel = null`.
+- `knownStatus` defaults to `"all"`. `known` means marked 认识, `unknown` means marked 不认识, and `unmarked` means not marked. `unmarked`/`unknown` do not exclude words with `cefrLevel = null`.
 - `page` defaults to 1; `pageSize` defaults to 50.
 - Default sort: `count DESC, lemma ASC`.
 - Invalid inputs return `INVALID_INPUT`.
 
-#### MarkWordKnown(lemma)
+#### SetWordStatus(lemma, status)
 
-Marks an English lemma as globally known.
+Sets the global status of an English lemma. `status` is `"known"`, `"unknown"`, or `"unmarked"`.
 
-- Normalize in Go: trim + Unicode lowercase. Empty after normalization → `INVALID_LEMMA`.
-- Allowed for lemmas not present in any imported book.
-- Idempotent.
+- Normalize lemma in Go: trim + Unicode lowercase. Empty after normalization → `INVALID_LEMMA`.
+- Invalid status → `INVALID_INPUT`.
+- `"unmarked"` clears the marked state (deletes the `word_status` row).
+- Idempotent. Allowed for lemmas not present in any imported book.
 
-#### UnmarkWordKnown(lemma)
+#### SetWordsStatus(lemmas, status)
 
-Removes an English lemma from the global known-word list. Same normalization/validation. Idempotent.
+Applies `SetWordStatus` to multiple lemmas in one transaction. Same validation and idempotency.
+
+#### MarkWordKnown(lemma) / UnmarkWordKnown(lemma)
+
+Convenience wrappers: mark as `"known"` and clear to `"unmarked"` respectively. Idempotent.
 
 #### ListKnownWords()
 

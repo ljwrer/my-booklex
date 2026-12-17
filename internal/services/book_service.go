@@ -296,7 +296,7 @@ func (s *BookService) ListBookWords(bookID int64, filters models.WordFilters) (*
 	if knownStatus == "" {
 		knownStatus = "all"
 	}
-	if knownStatus != "all" && knownStatus != "known" && knownStatus != "unknown" {
+	if knownStatus != "all" && knownStatus != "known" && knownStatus != "unknown" && knownStatus != "unmarked" {
 		return nil, fmt.Errorf("%w: invalid knownStatus %q", ErrInvalidInput, filters.KnownStatus)
 	}
 
@@ -314,8 +314,8 @@ func (s *BookService) ListBookWords(bookID int64, filters models.WordFilters) (*
 	}
 
 	where := ` FROM book_lemma_stats AS s
-		LEFT JOIN known_words AS k
-			ON k.lemma = s.lemma AND k.language = 'en'
+		LEFT JOIN word_status AS ws
+			ON ws.lemma = s.lemma AND ws.language = 'en'
 		WHERE s.book_id = ?`
 	args := []any{bookID}
 
@@ -332,9 +332,11 @@ func (s *BookService) ListBookWords(bookID int64, filters models.WordFilters) (*
 	}
 	switch knownStatus {
 	case "known":
-		where += ` AND k.lemma IS NOT NULL`
+		where += ` AND ws.status = 'known'`
 	case "unknown":
-		where += ` AND k.lemma IS NULL`
+		where += ` AND ws.status = 'unknown'`
+	case "unmarked":
+		where += ` AND ws.status IS NULL`
 	}
 
 	var total int
@@ -343,7 +345,7 @@ func (s *BookService) ListBookWords(bookID int64, filters models.WordFilters) (*
 	}
 
 	query := `SELECT s.lemma, s.cefr_level, s.count,
-		CASE WHEN k.lemma IS NOT NULL THEN 1 ELSE 0 END` + where + `
+		COALESCE(ws.status, 'unmarked')` + where + `
 		ORDER BY s.count DESC, s.lemma ASC
 		LIMIT ? OFFSET ?`
 	queryArgs := append(append([]any{}, args...), pageSize, (page-1)*pageSize)
@@ -357,18 +359,16 @@ func (s *BookService) ListBookWords(bookID int64, filters models.WordFilters) (*
 	items := make([]models.BookWord, 0)
 	for rows.Next() {
 		var (
-			item       models.BookWord
-			cefrLevel  sql.NullString
-			isKnownInt int
+			item      models.BookWord
+			cefrLevel sql.NullString
 		)
-		if err := rows.Scan(&item.Lemma, &cefrLevel, &item.Count, &isKnownInt); err != nil {
+		if err := rows.Scan(&item.Lemma, &cefrLevel, &item.Count, &item.Status); err != nil {
 			return nil, fmt.Errorf("scan book word: %w", err)
 		}
 		if cefrLevel.Valid {
 			level := cefrLevel.String
 			item.CEFRLevel = &level
 		}
-		item.IsKnown = isKnownInt == 1
 		items = append(items, item)
 	}
 	if err := rows.Err(); err != nil {

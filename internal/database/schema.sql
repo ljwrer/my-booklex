@@ -24,10 +24,11 @@ CREATE TABLE IF NOT EXISTS book_lemma_stats (
     )
 );
 
-CREATE TABLE IF NOT EXISTS known_words (
+CREATE TABLE IF NOT EXISTS word_status (
     language TEXT NOT NULL DEFAULT 'en',
     lemma TEXT NOT NULL,
-    created_at TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('known', 'unknown')),
+    updated_at TEXT NOT NULL,
 
     PRIMARY KEY (language, lemma)
 );

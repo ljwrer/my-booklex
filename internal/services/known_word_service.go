@@ -10,7 +10,14 @@ import (
 
 var ErrInvalidLemma = errors.New("invalid lemma")
 
-// KnownWordService manages the global known-words list.
+const (
+	WordStatusUnmarked = "unmarked"
+	WordStatusKnown    = "known"
+	WordStatusUnknown  = "unknown"
+)
+
+// KnownWordService manages the global per-word study status.
+// Unmarked is represented by the absence of a row in word_status.
 type KnownWordService struct {
 	db *sql.DB
 }
@@ -27,41 +34,145 @@ func normalizeLemmaInput(lemma string) (string, error) {
 	return normalized, nil
 }
 
-// MarkWordKnown marks an English lemma as globally known (idempotent).
-func (s *KnownWordService) MarkWordKnown(lemma string) error {
-	normalized, err := normalizeLemmaInput(lemma)
+func normalizeWordStatus(status string) (string, error) {
+	normalized := strings.ToLower(strings.TrimSpace(status))
+	switch normalized {
+	case WordStatusKnown, WordStatusUnknown, WordStatusUnmarked:
+		return normalized, nil
+	default:
+		return "", fmt.Errorf("%w: invalid word status %q", ErrInvalidInput, status)
+	}
+}
+
+func normalizeLemmas(lemmas []string) ([]string, error) {
+	normalized := make([]string, len(lemmas))
+	for i, lemma := range lemmas {
+		n, err := normalizeLemmaInput(lemma)
+		if err != nil {
+			return nil, err
+		}
+		normalized[i] = n
+	}
+	return normalized, nil
+}
+
+// SetWordStatus sets a lemma's global status: "known", "unknown", or "unmarked".
+func (s *KnownWordService) SetWordStatus(lemma, status string) error {
+	normalizedLemma, err := normalizeLemmaInput(lemma)
 	if err != nil {
 		return err
 	}
-	_, err = s.db.Exec(
-		`INSERT OR IGNORE INTO known_words (language, lemma, created_at) VALUES ('en', ?, ?)`,
-		normalized, time.Now().UTC().Format(time.RFC3339),
-	)
+	normalizedStatus, err := normalizeWordStatus(status)
 	if err != nil {
-		return fmt.Errorf("mark word known: %w", err)
+		return err
+	}
+
+	if normalizedStatus == WordStatusUnmarked {
+		if _, err := s.db.Exec(
+			`DELETE FROM word_status WHERE language = 'en' AND lemma = ?`,
+			normalizedLemma,
+		); err != nil {
+			return fmt.Errorf("clear word status: %w", err)
+		}
+		return nil
+	}
+
+	if _, err := s.db.Exec(
+		`INSERT INTO word_status (language, lemma, status, updated_at)
+		 VALUES ('en', ?, ?, ?)
+		 ON CONFLICT(language, lemma) DO UPDATE SET
+			status = excluded.status,
+			updated_at = excluded.updated_at`,
+		normalizedLemma, normalizedStatus, time.Now().UTC().Format(time.RFC3339),
+	); err != nil {
+		return fmt.Errorf("set word status: %w", err)
 	}
 	return nil
 }
 
-// UnmarkWordKnown removes an English lemma from the known-words list (idempotent).
-func (s *KnownWordService) UnmarkWordKnown(lemma string) error {
-	normalized, err := normalizeLemmaInput(lemma)
+// SetWordsStatus sets the global status of multiple lemmas in one transaction.
+func (s *KnownWordService) SetWordsStatus(lemmas []string, status string) error {
+	if len(lemmas) == 0 {
+		return nil
+	}
+	normalizedLemmas, err := normalizeLemmas(lemmas)
 	if err != nil {
 		return err
 	}
-	if _, err := s.db.Exec(
-		`DELETE FROM known_words WHERE language = 'en' AND lemma = ?`,
-		normalized,
-	); err != nil {
-		return fmt.Errorf("unmark word known: %w", err)
+	normalizedStatus, err := normalizeWordStatus(status)
+	if err != nil {
+		return err
+	}
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return fmt.Errorf("begin transaction: %w", err)
+	}
+	defer tx.Rollback()
+
+	now := time.Now().UTC().Format(time.RFC3339)
+	if normalizedStatus == WordStatusUnmarked {
+		stmt, err := tx.Prepare(`DELETE FROM word_status WHERE language = 'en' AND lemma = ?`)
+		if err != nil {
+			return fmt.Errorf("prepare status delete: %w", err)
+		}
+		defer stmt.Close()
+		for _, lemma := range normalizedLemmas {
+			if _, err := stmt.Exec(lemma); err != nil {
+				return fmt.Errorf("clear word status %q: %w", lemma, err)
+			}
+		}
+	} else {
+		stmt, err := tx.Prepare(
+			`INSERT INTO word_status (language, lemma, status, updated_at)
+			 VALUES ('en', ?, ?, ?)
+			 ON CONFLICT(language, lemma) DO UPDATE SET
+				status = excluded.status,
+				updated_at = excluded.updated_at`,
+		)
+		if err != nil {
+			return fmt.Errorf("prepare status upsert: %w", err)
+		}
+		defer stmt.Close()
+		for _, lemma := range normalizedLemmas {
+			if _, err := stmt.Exec(lemma, normalizedStatus, now); err != nil {
+				return fmt.Errorf("set word status %q: %w", lemma, err)
+			}
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit word statuses: %w", err)
 	}
 	return nil
+}
+
+// MarkWordKnown marks an English lemma as globally known (idempotent).
+func (s *KnownWordService) MarkWordKnown(lemma string) error {
+	return s.SetWordStatus(lemma, WordStatusKnown)
+}
+
+// UnmarkWordKnown clears the status of an English lemma (unmarked, idempotent).
+func (s *KnownWordService) UnmarkWordKnown(lemma string) error {
+	return s.SetWordStatus(lemma, WordStatusUnmarked)
+}
+
+// MarkWordsKnown marks multiple English lemmas as globally known (idempotent).
+func (s *KnownWordService) MarkWordsKnown(lemmas []string) error {
+	return s.SetWordsStatus(lemmas, WordStatusKnown)
+}
+
+// UnmarkWordsKnown clears the status of multiple English lemmas (unmarked, idempotent).
+func (s *KnownWordService) UnmarkWordsKnown(lemmas []string) error {
+	return s.SetWordsStatus(lemmas, WordStatusUnmarked)
 }
 
 // ListKnownWords returns all globally known English lemmas ordered by lemma.
 func (s *KnownWordService) ListKnownWords() ([]string, error) {
 	rows, err := s.db.Query(
-		`SELECT lemma FROM known_words WHERE language = 'en' ORDER BY lemma ASC`,
+		`SELECT lemma FROM word_status
+		 WHERE language = 'en' AND status = 'known'
+		 ORDER BY lemma ASC`,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("list known words: %w", err)
@@ -80,83 +191,4 @@ func (s *KnownWordService) ListKnownWords() ([]string, error) {
 		return nil, fmt.Errorf("iterate known words: %w", err)
 	}
 	return lemmas, nil
-}
-
-// MarkWordsKnown marks multiple English lemmas as globally known in one transaction.
-func (s *KnownWordService) MarkWordsKnown(lemmas []string) error {
-	if len(lemmas) == 0 {
-		return nil
-	}
-	normalized := make([]string, len(lemmas))
-	for i, lemma := range lemmas {
-		n, err := normalizeLemmaInput(lemma)
-		if err != nil {
-			return err
-		}
-		normalized[i] = n
-	}
-
-	tx, err := s.db.Begin()
-	if err != nil {
-		return fmt.Errorf("begin transaction: %w", err)
-	}
-	defer tx.Rollback()
-
-	stmt, err := tx.Prepare(
-		`INSERT OR IGNORE INTO known_words (language, lemma, created_at) VALUES ('en', ?, ?)`,
-	)
-	if err != nil {
-		return fmt.Errorf("prepare known word insert: %w", err)
-	}
-	defer stmt.Close()
-
-	now := time.Now().UTC().Format(time.RFC3339)
-	for _, lemma := range normalized {
-		if _, err := stmt.Exec(lemma, now); err != nil {
-			return fmt.Errorf("mark word known %q: %w", lemma, err)
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit known words: %w", err)
-	}
-	return nil
-}
-
-// UnmarkWordsKnown removes multiple English lemmas from the known-words list in one transaction.
-func (s *KnownWordService) UnmarkWordsKnown(lemmas []string) error {
-	if len(lemmas) == 0 {
-		return nil
-	}
-	normalized := make([]string, len(lemmas))
-	for i, lemma := range lemmas {
-		n, err := normalizeLemmaInput(lemma)
-		if err != nil {
-			return err
-		}
-		normalized[i] = n
-	}
-
-	tx, err := s.db.Begin()
-	if err != nil {
-		return fmt.Errorf("begin transaction: %w", err)
-	}
-	defer tx.Rollback()
-
-	stmt, err := tx.Prepare(
-		`DELETE FROM known_words WHERE language = 'en' AND lemma = ?`,
-	)
-	if err != nil {
-		return fmt.Errorf("prepare known word delete: %w", err)
-	}
-	defer stmt.Close()
-
-	for _, lemma := range normalized {
-		if _, err := stmt.Exec(lemma); err != nil {
-			return fmt.Errorf("unmark word known %q: %w", lemma, err)
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit known words: %w", err)
-	}
-	return nil
 }

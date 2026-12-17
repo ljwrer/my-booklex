@@ -10,7 +10,7 @@ Managed exclusively by the Go backend through `database/sql` using the pure Go d
 
 - `books`
 - `book_lemma_stats`
-- `known_words`
+- `word_status`
 
 No separate global `lemmas` table.
 
@@ -43,10 +43,11 @@ CREATE TABLE IF NOT EXISTS book_lemma_stats (
     )
 );
 
-CREATE TABLE IF NOT EXISTS known_words (
+CREATE TABLE IF NOT EXISTS word_status (
     language TEXT NOT NULL DEFAULT 'en',
     lemma TEXT NOT NULL,
-    created_at TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('known', 'unknown')),
+    updated_at TEXT NOT NULL,
 
     PRIMARY KEY (language, lemma)
 );
@@ -60,37 +61,43 @@ Notes:
 - `books.title` has no UNIQUE constraint. Duplicate-title handling is done in Go: compare trimmed titles case-insensitively; on user confirmation, an overwrite transaction deletes the existing book (cascade removes its stats) and inserts the new book.
 - `lemma` always stores the normalized form: trimmed, Unicode lowercase, non-empty.
 - `created_at` is a UTC RFC 3339 timestamp.
-- The `known_words.language` column is kept with default `en`; the app currently supports English only.
+- The `word_status.language` column is kept with default `en`; the app currently supports English only.
+- `word_status.status` is `known` (认识) or `unknown` (不认识). A lemma with no row is `unmarked` (未标记), which is the default state.
+- On startup, legacy `known_words` rows (if present) are migrated into `word_status` with status `known` and the old table is dropped.
 
 ## 4. SQLite Connection Setup
 
 - Enable foreign keys on every pooled connection via connection parameters (for example `_pragma=foreign_keys(1)`).
 - Use WAL journal mode and a busy timeout.
 
-## 5. Known Word Status
+## 5. Word Status
 
-Known status is global and computed at query time; never store `is_known` in `book_lemma_stats`.
+Word status is global and computed at query time; never store status columns in `book_lemma_stats`.
+
+- `known`: the row exists in `word_status` with status `known`.
+- `unknown`: the row exists in `word_status` with status `unknown`.
+- `unmarked`: no row exists in `word_status` for `(language, lemma)`.
 
 ```sql
 SELECT
     s.lemma,
     s.cefr_level,
     s.count,
-    CASE WHEN k.lemma IS NOT NULL THEN 1 ELSE 0 END AS is_known
+    COALESCE(ws.status, 'unmarked') AS status
 FROM book_lemma_stats AS s
-LEFT JOIN known_words AS k
-    ON k.lemma = s.lemma
-    AND k.language = 'en'
+LEFT JOIN word_status AS ws
+    ON ws.lemma = s.lemma
+    AND ws.language = 'en'
 WHERE s.book_id = ?;
 ```
 
-- Marking inserts a normalized lemma (idempotent).
-- Unmarking deletes the normalized lemma (idempotent).
-- `ListKnownWords` returns all known English lemmas ordered by `lemma ASC` (no pagination in MVP).
+- `SetWordStatus(lemma, status)` upserts `known`/`unknown` or deletes the row for `unmarked`.
+- `SetWordsStatus(lemmas, status)` applies the same in one transaction.
+- `ListKnownWords` returns lemmas with status `known` ordered by `lemma ASC` (no pagination in MVP).
 
 ## 6. Deletion and Overwrite
 
-- Deleting a book deletes its `books` row; stats are removed by `ON DELETE CASCADE`. `known_words` is untouched.
+- Deleting a book deletes its `books` row; stats are removed by `ON DELETE CASCADE`. `word_status` is untouched.
 - Overwriting a book with the same title (after user confirmation) runs in one transaction: delete the existing matching book row(s), insert the new book and its stats. The book may receive a new `id`.
 
 ## 7. Query Rules
@@ -100,6 +107,6 @@ WHERE s.book_id = ?;
 - Vocabulary filters:
   - CEFR levels: one or more of A1–C2 (empty = no restriction).
   - Minimum count: `count >= minCount` when provided.
-  - Known status: `all` (default), `known`, `unknown`. `unknown` means not marked as known; it does not exclude `cefr_level IS NULL`.
+  - Word status: `all` (default), `known`, `unknown`, `unmarked`. `unknown` is the explicitly marked 不认识 state; `unmarked` has no row. Neither excludes `cefr_level IS NULL`.
 - Pagination: `page` (default 1), `pageSize` (default 50). `total` counts all matching rows before pagination.
 - Default ordering: `count DESC, lemma ASC`.

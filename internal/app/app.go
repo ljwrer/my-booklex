@@ -105,6 +105,20 @@ func (s *AppService) ListBookWords(bookID int64, filters models.WordFilters) (*m
 	return words, nil
 }
 
+func (s *AppService) SetWordStatus(lemma, status string) error {
+	if err := s.known.SetWordStatus(lemma, status); err != nil {
+		return formatServiceError(err)
+	}
+	return nil
+}
+
+func (s *AppService) SetWordsStatus(lemmas []string, status string) error {
+	if err := s.known.SetWordsStatus(lemmas, status); err != nil {
+		return formatServiceError(err)
+	}
+	return nil
+}
+
 func (s *AppService) MarkWordKnown(lemma string) error {
 	if err := s.known.MarkWordKnown(lemma); err != nil {
 		return formatServiceError(err)
@@ -136,6 +150,17 @@ func (s *AppService) UnmarkWordsKnown(lemmas []string) error {
 // ExportBookWords exports all words matching the current filters to a CSV file.
 // Returns the chosen file path, or an empty string if the user cancelled.
 func (s *AppService) ExportBookWords(bookID int64, filters models.WordFilters) (string, error) {
+	return s.saveExport(bookID, filters, "-words.csv", "CSV files (*.csv)", "*.csv")
+}
+
+// ExportBookWordsTXT exports all words matching the current filters to a
+// compact comma-separated TXT file.
+// Returns the chosen file path, or an empty string if the user cancelled.
+func (s *AppService) ExportBookWordsTXT(bookID int64, filters models.WordFilters) (string, error) {
+	return s.saveExport(bookID, filters, "-words.txt", "Text files (*.txt)", "*.txt")
+}
+
+func (s *AppService) saveExport(bookID int64, filters models.WordFilters, suffix, filterLabel, pattern string) (string, error) {
 	book, err := s.books.GetBook(bookID)
 	if err != nil {
 		return "", formatServiceError(err)
@@ -146,10 +171,10 @@ func (s *AppService) ExportBookWords(bookID int64, filters models.WordFilters) (
 		return "", errors.New("application is not initialized")
 	}
 
-	filename := exportFilename(book.Title)
+	filename := exportFilename(book.Title, suffix)
 	path, err := wailsApp.Dialog.SaveFile().
 		SetFilename(filename).
-		AddFilter("CSV files (*.csv)", "*.csv").
+		AddFilter(filterLabel, pattern).
 		PromptForSingleSelection()
 	if err != nil {
 		return "", fmt.Errorf("open save dialog: %w", err)
@@ -157,11 +182,17 @@ func (s *AppService) ExportBookWords(bookID int64, filters models.WordFilters) (
 	if path == "" {
 		return "", nil
 	}
-	if !strings.HasSuffix(strings.ToLower(path), ".csv") {
-		path += ".csv"
+	ext := suffix[strings.LastIndex(suffix, "."):]
+	if !strings.HasSuffix(strings.ToLower(path), strings.ToLower(ext)) {
+		path += ext
 	}
 
-	data, err := s.books.ExportBookWordsCSV(bookID, filters)
+	var data []byte
+	if strings.HasSuffix(suffix, ".csv") {
+		data, err = s.books.ExportBookWordsCSV(bookID, filters)
+	} else {
+		data, err = s.books.ExportBookWordsTXT(bookID, filters)
+	}
 	if err != nil {
 		return "", formatServiceError(err)
 	}
@@ -171,7 +202,7 @@ func (s *AppService) ExportBookWords(bookID int64, filters models.WordFilters) (
 	return path, nil
 }
 
-func exportFilename(title string) string {
+func exportFilename(title, suffix string) string {
 	cleaned := strings.Map(func(r rune) rune {
 		switch r {
 		case '/', '\\', ':', '*', '?', '"', '<', '>', '|':
@@ -183,7 +214,7 @@ func exportFilename(title string) string {
 	if cleaned == "" {
 		cleaned = "book"
 	}
-	return cleaned + "-words.csv"
+	return cleaned + suffix
 }
 
 func (s *AppService) ListKnownWords() ([]string, error) {

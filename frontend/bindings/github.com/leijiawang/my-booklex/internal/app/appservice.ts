@@ -30,6 +30,15 @@ export function ExportBookWords(bookID: number, filters: models$0.WordFilters): 
     return $Call.ByID(2482748967, bookID, filters);
 }
 
+/**
+ * ExportBookWordsTXT exports all words matching the current filters to a
+ * compact comma-separated TXT file.
+ * Returns the chosen file path, or an empty string if the user cancelled.
+ */
+export function ExportBookWordsTXT(bookID: number, filters: models$0.WordFilters): $CancellablePromise<string> {
+    return $Call.ByID(1525687925, bookID, filters);
+}
+
 export function GetBook(bookID: number): $CancellablePromise<models$0.Book | null> {
     return $Call.ByID(173321286, bookID);
 }
@@ -60,6 +69,14 @@ export function MarkWordsKnown(lemmas: string[] | null): $CancellablePromise<voi
  */
 export function SelectAndAnalyzeBook(): $CancellablePromise<$models.AnalyzeBookResult | null> {
     return $Call.ByID(3340757631);
+}
+
+export function SetWordStatus(lemma: string, status: string): $CancellablePromise<void> {
+    return $Call.ByID(3524531605, lemma, status);
+}
+
+export function SetWordsStatus(lemmas: string[] | null, status: string): $CancellablePromise<void> {
+    return $Call.ByID(1403514674, lemmas, status);
 }
 
 export function UnmarkWordKnown(lemma: string): $CancellablePromise<void> {

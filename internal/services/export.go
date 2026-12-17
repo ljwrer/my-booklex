@@ -5,6 +5,7 @@ import (
 	"encoding/csv"
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/leijiawang/my-booklex/internal/models"
 )
@@ -38,7 +39,7 @@ func (s *BookService) ExportBookWordsCSV(bookID int64, filters models.WordFilter
 
 	var buf bytes.Buffer
 	w := csv.NewWriter(&buf)
-	if err := w.Write([]string{"lemma", "cefr_level", "count", "is_known"}); err != nil {
+	if err := w.Write([]string{"lemma", "cefr_level", "count", "status"}); err != nil {
 		return nil, fmt.Errorf("write csv header: %w", err)
 	}
 	for _, word := range words {
@@ -50,7 +51,7 @@ func (s *BookService) ExportBookWordsCSV(bookID int64, filters models.WordFilter
 			word.Lemma,
 			cefr,
 			strconv.Itoa(word.Count),
-			strconv.FormatBool(word.IsKnown),
+			word.Status,
 		}); err != nil {
 			return nil, fmt.Errorf("write csv row: %w", err)
 		}
@@ -60,4 +61,18 @@ func (s *BookService) ExportBookWordsCSV(bookID int64, filters models.WordFilter
 		return nil, fmt.Errorf("flush csv: %w", err)
 	}
 	return buf.Bytes(), nil
+}
+
+// ExportBookWordsTXT exports all words matching the filters as a compact
+// comma-separated lemma list suitable for feeding to an AI.
+func (s *BookService) ExportBookWordsTXT(bookID int64, filters models.WordFilters) ([]byte, error) {
+	words, err := s.ListAllBookWords(bookID, filters)
+	if err != nil {
+		return nil, err
+	}
+	lemmas := make([]string, len(words))
+	for i, word := range words {
+		lemmas[i] = word.Lemma
+	}
+	return []byte(strings.Join(lemmas, ", ") + "\n"), nil
 }
