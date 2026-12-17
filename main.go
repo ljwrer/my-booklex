@@ -31,8 +31,9 @@ func main() {
 	defer runner.Close()
 
 	bookService := services.NewBookService(db)
+	knownWordService := services.NewKnownWordService(db)
 	analyzerService := services.NewAnalyzerService(runner, bookService)
-	appService := booklexapp.NewAppService(bookService, analyzerService)
+	appService := booklexapp.NewAppService(bookService, analyzerService, knownWordService)
 
 	wailsApp := application.New(application.Options{
 		Name:        "My BookLex",

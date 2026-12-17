@@ -11,3 +11,35 @@ export interface Book {
     "uniqueLemmaCount": number;
     "createdAt": string;
 }
+
+/**
+ * BookWord is a vocabulary entry shown for a book.
+ */
+export interface BookWord {
+    "lemma": string;
+    "cefrLevel": string | null;
+    "count": number;
+    "isKnown": boolean;
+}
+
+/**
+ * PaginatedWords is a page of vocabulary entries.
+ */
+export interface PaginatedWords {
+    "items": BookWord[] | null;
+    "total": number;
+    "page": number;
+    "pageSize": number;
+}
+
+/**
+ * WordFilters controls vocabulary querying for a book.
+ * Zero values mean "not set" for MinCount, Page, and PageSize.
+ */
+export interface WordFilters {
+    "cefrLevels": string[] | null;
+    "minCount": number;
+    "knownStatus": string;
+    "page": number;
+    "pageSize": number;
+}

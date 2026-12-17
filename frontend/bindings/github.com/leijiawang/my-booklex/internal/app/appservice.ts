@@ -26,8 +26,20 @@ export function GetBook(bookID: number): $CancellablePromise<models$0.Book | nul
     return $Call.ByID(173321286, bookID);
 }
 
+export function ListBookWords(bookID: number, filters: models$0.WordFilters): $CancellablePromise<models$0.PaginatedWords | null> {
+    return $Call.ByID(2250217073, bookID, filters);
+}
+
 export function ListBooks(): $CancellablePromise<models$0.Book[] | null> {
     return $Call.ByID(1862782993);
+}
+
+export function ListKnownWords(): $CancellablePromise<string[] | null> {
+    return $Call.ByID(1504861333);
+}
+
+export function MarkWordKnown(lemma: string): $CancellablePromise<void> {
+    return $Call.ByID(213657987, lemma);
 }
 
 /**
@@ -36,4 +48,8 @@ export function ListBooks(): $CancellablePromise<models$0.Book[] | null> {
  */
 export function SelectAndAnalyzeBook(): $CancellablePromise<$models.AnalyzeBookResult | null> {
     return $Call.ByID(3340757631);
+}
+
+export function UnmarkWordKnown(lemma: string): $CancellablePromise<void> {
+    return $Call.ByID(1528615114, lemma);
 }

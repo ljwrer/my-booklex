@@ -20,11 +20,12 @@ type AnalyzeBookResult struct {
 type AppService struct {
 	books    *services.BookService
 	analyzer *services.AnalyzerService
+	known    *services.KnownWordService
 	mu       sync.Mutex
 }
 
-func NewAppService(books *services.BookService, analyzer *services.AnalyzerService) *AppService {
-	return &AppService{books: books, analyzer: analyzer}
+func NewAppService(books *services.BookService, analyzer *services.AnalyzerService, known *services.KnownWordService) *AppService {
+	return &AppService{books: books, analyzer: analyzer, known: known}
 }
 
 // SelectAndAnalyzeBook opens a file picker, asks for overwrite confirmation
@@ -94,6 +95,36 @@ func (s *AppService) DeleteBook(bookID int64) error {
 	return nil
 }
 
+func (s *AppService) ListBookWords(bookID int64, filters models.WordFilters) (*models.PaginatedWords, error) {
+	words, err := s.books.ListBookWords(bookID, filters)
+	if err != nil {
+		return nil, formatServiceError(err)
+	}
+	return words, nil
+}
+
+func (s *AppService) MarkWordKnown(lemma string) error {
+	if err := s.known.MarkWordKnown(lemma); err != nil {
+		return formatServiceError(err)
+	}
+	return nil
+}
+
+func (s *AppService) UnmarkWordKnown(lemma string) error {
+	if err := s.known.UnmarkWordKnown(lemma); err != nil {
+		return formatServiceError(err)
+	}
+	return nil
+}
+
+func (s *AppService) ListKnownWords() ([]string, error) {
+	lemmas, err := s.known.ListKnownWords()
+	if err != nil {
+		return nil, formatServiceError(err)
+	}
+	return lemmas, nil
+}
+
 func confirmOverwrite(title string) bool {
 	chosen := make(chan bool, 1)
 
@@ -121,6 +152,8 @@ func formatServiceError(err error) error {
 		return errors.New("DUPLICATE_TITLE: " + err.Error())
 	case errors.Is(err, services.ErrBookNotFound):
 		return errors.New("NOT_FOUND: " + err.Error())
+	case errors.Is(err, services.ErrInvalidLemma):
+		return errors.New("INVALID_LEMMA: " + err.Error())
 	case errors.Is(err, services.ErrInvalidInput), errors.Is(err, services.ErrInvalidAnalysis):
 		return errors.New("INVALID_INPUT: " + err.Error())
 	default:

@@ -259,3 +259,126 @@ func (s *BookService) HasTitle(title string) (bool, error) {
 	}
 	return false, nil
 }
+
+const (
+	defaultPageSize = 50
+	maxPageSize     = 200
+)
+
+// ListBookWords returns filtered, paginated vocabulary entries for a book.
+func (s *BookService) ListBookWords(bookID int64, filters models.WordFilters) (*models.PaginatedWords, error) {
+	if _, err := s.GetBook(bookID); err != nil {
+		return nil, err
+	}
+
+	page := filters.Page
+	if page < 0 {
+		return nil, fmt.Errorf("%w: page must be >= 1", ErrInvalidInput)
+	}
+	if page == 0 {
+		page = 1
+	}
+	pageSize := filters.PageSize
+	if pageSize < 0 {
+		return nil, fmt.Errorf("%w: pageSize must be >= 1", ErrInvalidInput)
+	}
+	if pageSize == 0 {
+		pageSize = defaultPageSize
+	}
+	if pageSize > maxPageSize {
+		return nil, fmt.Errorf("%w: pageSize must be <= %d", ErrInvalidInput, maxPageSize)
+	}
+	if filters.MinCount < 0 {
+		return nil, fmt.Errorf("%w: minCount must be >= 0", ErrInvalidInput)
+	}
+
+	knownStatus := strings.ToLower(strings.TrimSpace(filters.KnownStatus))
+	if knownStatus == "" {
+		knownStatus = "all"
+	}
+	if knownStatus != "all" && knownStatus != "known" && knownStatus != "unknown" {
+		return nil, fmt.Errorf("%w: invalid knownStatus %q", ErrInvalidInput, filters.KnownStatus)
+	}
+
+	levels := make([]string, 0, len(filters.CEFRLevels))
+	seenLevels := make(map[string]bool, len(filters.CEFRLevels))
+	for _, raw := range filters.CEFRLevels {
+		level := strings.ToUpper(strings.TrimSpace(raw))
+		if !validCEFRLevels[level] {
+			return nil, fmt.Errorf("%w: invalid CEFR level %q", ErrInvalidInput, raw)
+		}
+		if !seenLevels[level] {
+			seenLevels[level] = true
+			levels = append(levels, level)
+		}
+	}
+
+	where := ` FROM book_lemma_stats AS s
+		LEFT JOIN known_words AS k
+			ON k.lemma = s.lemma AND k.language = 'en'
+		WHERE s.book_id = ?`
+	args := []any{bookID}
+
+	if len(levels) > 0 {
+		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(levels)), ",")
+		where += ` AND s.cefr_level IN (` + placeholders + `)`
+		for _, level := range levels {
+			args = append(args, level)
+		}
+	}
+	if filters.MinCount > 0 {
+		where += ` AND s.count >= ?`
+		args = append(args, filters.MinCount)
+	}
+	switch knownStatus {
+	case "known":
+		where += ` AND k.lemma IS NOT NULL`
+	case "unknown":
+		where += ` AND k.lemma IS NULL`
+	}
+
+	var total int
+	if err := s.db.QueryRow(`SELECT COUNT(*)`+where, args...).Scan(&total); err != nil {
+		return nil, fmt.Errorf("count book words: %w", err)
+	}
+
+	query := `SELECT s.lemma, s.cefr_level, s.count,
+		CASE WHEN k.lemma IS NOT NULL THEN 1 ELSE 0 END` + where + `
+		ORDER BY s.count DESC, s.lemma ASC
+		LIMIT ? OFFSET ?`
+	queryArgs := append(append([]any{}, args...), pageSize, (page-1)*pageSize)
+
+	rows, err := s.db.Query(query, queryArgs...)
+	if err != nil {
+		return nil, fmt.Errorf("list book words: %w", err)
+	}
+	defer rows.Close()
+
+	items := make([]models.BookWord, 0)
+	for rows.Next() {
+		var (
+			item       models.BookWord
+			cefrLevel  sql.NullString
+			isKnownInt int
+		)
+		if err := rows.Scan(&item.Lemma, &cefrLevel, &item.Count, &isKnownInt); err != nil {
+			return nil, fmt.Errorf("scan book word: %w", err)
+		}
+		if cefrLevel.Valid {
+			level := cefrLevel.String
+			item.CEFRLevel = &level
+		}
+		item.IsKnown = isKnownInt == 1
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate book words: %w", err)
+	}
+
+	return &models.PaginatedWords{
+		Items:    items,
+		Total:    total,
+		Page:     page,
+		PageSize: pageSize,
+	}, nil
+}

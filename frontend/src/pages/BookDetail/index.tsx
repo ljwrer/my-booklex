@@ -1,14 +1,440 @@
+import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "wouter";
+import {
+  ArrowLeft,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Loader2,
+} from "lucide-react";
+import { AppService } from "../../../bindings/github.com/leijiawang/my-booklex/internal/app";
+import type {
+  Book,
+  BookWord,
+  PaginatedWords,
+  WordFilters,
+} from "../../../bindings/github.com/leijiawang/my-booklex/internal/models";
+import { Button } from "@/components/ui/button";
+
+const CEFR_LEVELS = ["A1", "A2", "B1", "B2", "C1", "C2"] as const;
+
+const CEFR_BADGE: Record<string, string> = {
+  A1: "bg-emerald-100 text-emerald-800",
+  A2: "bg-teal-100 text-teal-800",
+  B1: "bg-sky-100 text-sky-800",
+  B2: "bg-indigo-100 text-indigo-800",
+  C1: "bg-purple-100 text-purple-800",
+  C2: "bg-rose-100 text-rose-800",
+};
+
+type KnownStatus = "all" | "known" | "unknown";
+
+function getPageItems(current: number, total: number): (number | "ellipsis")[] {
+  if (total <= 7) {
+    return Array.from({ length: total }, (_, i) => i + 1);
+  }
+  const pages = new Set<number>([1, total]);
+  for (let i = current - 1; i <= current + 1; i++) {
+    if (i >= 1 && i <= total) pages.add(i);
+  }
+  if (current <= 3) {
+    pages.add(2).add(3).add(4);
+  }
+  if (current >= total - 2) {
+    pages.add(total - 3).add(total - 2).add(total - 1);
+  }
+  const sorted = [...pages].sort((a, b) => a - b);
+  const items: (number | "ellipsis")[] = [];
+  let prev = 0;
+  for (const p of sorted) {
+    if (p - prev > 1) items.push("ellipsis");
+    items.push(p);
+    prev = p;
+  }
+  return items;
+}
+
+function errorMessage(err: unknown): string {
+  if (err instanceof Error) return err.message;
+  if (typeof err === "string") return err;
+  return "Something went wrong.";
+}
 
 export default function BookDetail() {
-  const { id } = useParams<{ id: string }>();
+  const params = useParams<{ id: string }>();
+  const bookId = Number(params.id);
+
+  const [book, setBook] = useState<Book | null>(null);
+  const [words, setWords] = useState<PaginatedWords | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const [selectedLevels, setSelectedLevels] = useState<string[]>([]);
+  const [minCountInput, setMinCountInput] = useState("");
+  const [knownStatus, setKnownStatus] = useState<KnownStatus>("all");
+  const [page, setPage] = useState(1);
+  const [pendingLemmas, setPendingLemmas] = useState<Set<string>>(new Set());
+
+  const minCount = (() => {
+    const parsed = Number.parseInt(minCountInput, 10);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  })();
+
+  useEffect(() => {
+    if (!Number.isInteger(bookId) || bookId <= 0) {
+      setError("Invalid book id.");
+      setLoading(false);
+      return;
+    }
+    let cancelled = false;
+    AppService.GetBook(bookId)
+      .then((result) => {
+        if (!cancelled) setBook(result ?? null);
+      })
+      .catch((err) => {
+        if (!cancelled) setError(errorMessage(err));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [bookId]);
+
+  const loadWords = useCallback(async () => {
+    if (!Number.isInteger(bookId) || bookId <= 0) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const filters: WordFilters = {
+        cefrLevels: selectedLevels.length > 0 ? selectedLevels : null,
+        minCount,
+        knownStatus,
+        page,
+        pageSize: 50,
+      };
+      const result = await AppService.ListBookWords(bookId, filters);
+      setWords(result ?? null);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setLoading(false);
+    }
+  }, [bookId, selectedLevels, minCount, knownStatus, page]);
+
+  useEffect(() => {
+    void loadWords();
+  }, [loadWords]);
+
+  const toggleLevel = (level: string) => {
+    setPage(1);
+    setSelectedLevels((prev) =>
+      prev.includes(level) ? prev.filter((l) => l !== level) : [...prev, level],
+    );
+  };
+
+  const toggleKnown = async (word: BookWord) => {
+    setPendingLemmas((prev) => new Set(prev).add(word.lemma));
+    setError(null);
+    try {
+      if (word.isKnown) {
+        await AppService.UnmarkWordKnown(word.lemma);
+      } else {
+        await AppService.MarkWordKnown(word.lemma);
+      }
+      await loadWords();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setPendingLemmas((prev) => {
+        const next = new Set(prev);
+        next.delete(word.lemma);
+        return next;
+      });
+    }
+  };
+
+  const resetFilters = () => {
+    setSelectedLevels([]);
+    setMinCountInput("");
+    setKnownStatus("all");
+    setPage(1);
+  };
+
+  const hasActiveFilters =
+    selectedLevels.length > 0 || minCount > 0 || knownStatus !== "all";
+  const items = words?.items ?? [];
+  const total = words?.total ?? 0;
+  const pageSize = words?.pageSize ?? 50;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center gap-4">
-      <h1 className="text-2xl font-semibold">Book #{id}</h1>
-      <Link href="/" className="text-sm underline">
-        Back to dashboard
-      </Link>
-    </main>
+    <div className="min-h-screen bg-background text-foreground">
+      <header className="border-b">
+        <div className="mx-auto flex h-14 max-w-5xl items-center px-6">
+          <Link
+            href="/"
+            className="flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
+          >
+            <ArrowLeft className="size-4" />
+            Back to books
+          </Link>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-5xl px-6 py-8">
+        <div className="mb-6">
+          <h1 className="text-2xl font-semibold tracking-tight">
+            {book ? book.title : "Book vocabulary"}
+          </h1>
+          {book && (
+            <p className="mt-1 text-sm text-muted-foreground">
+              {book.wordCount.toLocaleString()} words ·{" "}
+              {book.uniqueLemmaCount.toLocaleString()} unique lemmas
+            </p>
+          )}
+        </div>
+
+        {error && (
+          <div
+            role="alert"
+            className="mb-4 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+          >
+            {error}
+          </div>
+        )}
+
+        <section className="mb-5 rounded-xl border bg-card p-4">
+          <div className="flex flex-wrap items-start gap-x-8 gap-y-4">
+            <div>
+              <div className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                CEFR levels
+              </div>
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label="CEFR levels">
+                {CEFR_LEVELS.map((level) => {
+                  const active = selectedLevels.includes(level);
+                  return (
+                    <button
+                      key={level}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => toggleLevel(level)}
+                      className={
+                        "h-8 rounded-lg border px-3 text-sm font-medium transition-colors " +
+                        (active
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : "bg-background hover:bg-muted")
+                      }
+                    >
+                      {level}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor="min-count"
+                className="mb-2 block text-xs font-medium uppercase tracking-wide text-muted-foreground"
+              >
+                Min count
+              </label>
+              <input
+                id="min-count"
+                type="number"
+                min={0}
+                inputMode="numeric"
+                placeholder="Any"
+                value={minCountInput}
+                onChange={(e) => {
+                  setPage(1);
+                  setMinCountInput(e.target.value);
+                }}
+                className="h-8 w-24 rounded-lg border bg-background px-2.5 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+              />
+            </div>
+
+            <div>
+              <div className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                Known status
+              </div>
+              <div
+                className="inline-flex rounded-lg border bg-background p-0.5"
+                role="group"
+                aria-label="Known status"
+              >
+                {(
+                  [
+                    ["all", "All"],
+                    ["unknown", "Unknown"],
+                    ["known", "Known"],
+                  ] as const
+                ).map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={knownStatus === value}
+                    onClick={() => {
+                      setPage(1);
+                      setKnownStatus(value);
+                    }}
+                    className={
+                      "h-7 rounded-md px-2.5 text-sm font-medium transition-colors " +
+                      (knownStatus === value
+                        ? "bg-secondary text-secondary-foreground"
+                        : "text-muted-foreground hover:text-foreground")
+                    }
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {hasActiveFilters && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="mt-6"
+                onClick={resetFilters}
+              >
+                Reset filters
+              </Button>
+            )}
+          </div>
+        </section>
+
+        <div className="overflow-hidden rounded-xl border bg-card">
+          <table className="w-full text-sm">
+            <thead className="border-b bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground">
+              <tr>
+                <th className="px-5 py-3 font-medium">Lemma</th>
+                <th className="w-28 px-5 py-3 font-medium">CEFR</th>
+                <th className="w-28 px-5 py-3 text-right font-medium">Count</th>
+                <th className="w-36 px-5 py-3 text-right font-medium">Known</th>
+              </tr>
+            </thead>
+            <tbody>
+              {loading ? (
+                <tr>
+                  <td colSpan={4} className="px-5 py-16 text-center text-muted-foreground">
+                    <Loader2 className="mr-2 inline size-4 animate-spin" />
+                    Loading vocabulary...
+                  </td>
+                </tr>
+              ) : items.length === 0 ? (
+                <tr>
+                  <td colSpan={4} className="px-5 py-16 text-center text-muted-foreground">
+                    No words match the current filters.
+                  </td>
+                </tr>
+              ) : (
+                items.map((word) => {
+                  const pending = pendingLemmas.has(word.lemma);
+                  return (
+                    <tr
+                      key={word.lemma}
+                      className="border-t transition-colors hover:bg-muted/30"
+                    >
+                      <td className="px-5 py-2.5 font-medium">{word.lemma}</td>
+                      <td className="px-5 py-2.5">
+                        {word.cefrLevel ? (
+                          <span
+                            className={
+                              "inline-flex rounded-md px-2 py-0.5 text-xs font-medium " +
+                              (CEFR_BADGE[word.cefrLevel] ?? "bg-muted text-muted-foreground")
+                            }
+                          >
+                            {word.cefrLevel}
+                          </span>
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
+                      </td>
+                      <td className="px-5 py-2.5 text-right tabular-nums">
+                        {word.count.toLocaleString()}
+                      </td>
+                      <td className="px-5 py-2.5 text-right">
+                        <Button
+                          variant={word.isKnown ? "secondary" : "outline"}
+                          size="sm"
+                          disabled={pending}
+                          onClick={() => toggleKnown(word)}
+                          title={
+                            word.isKnown
+                              ? "Click to mark as unknown"
+                              : "Mark as known"
+                          }
+                        >
+                          {pending ? (
+                            <Loader2 className="size-3.5 animate-spin" />
+                          ) : word.isKnown ? (
+                            <Check className="size-3.5" />
+                          ) : null}
+                          {word.isKnown ? "Known" : "Mark known"}
+                        </Button>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {!loading && total > 0 && (
+          <div className="mt-4 flex items-center justify-between text-sm text-muted-foreground">
+            <span>
+              Showing {(page - 1) * pageSize + 1}–
+              {Math.min(page * pageSize, total)} of {total.toLocaleString()}
+            </span>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={page <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+              >
+                <ChevronLeft className="size-4" />
+                Previous
+              </Button>
+              {getPageItems(page, totalPages).map((item, index) =>
+                item === "ellipsis" ? (
+                  <span
+                    key={`ellipsis-${index}`}
+                    className="px-1 text-muted-foreground"
+                  >
+                    …
+                  </span>
+                ) : (
+                  <button
+                    key={item}
+                    type="button"
+                    aria-current={item === page ? "page" : undefined}
+                    onClick={() => setPage(item)}
+                    className={
+                      "h-7 min-w-7 rounded-lg border px-2 text-sm font-medium tabular-nums transition-colors " +
+                      (item === page
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "bg-background hover:bg-muted")
+                    }
+                  >
+                    {item}
+                  </button>
+                ),
+              )}
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={page >= totalPages}
+                onClick={() => setPage((p) => p + 1)}
+              >
+                Next
+                <ChevronRight className="size-4" />
+              </Button>
+            </div>
+          </div>
+        )}
+      </main>
+    </div>
   );
 }
