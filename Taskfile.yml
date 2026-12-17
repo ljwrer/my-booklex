@@ -29,6 +29,11 @@ tasks:
     cmds:
       - task: "{{.GOOS}}:package"
 
+  package:local:
+    summary: Packages a dev-machine-only build that reuses nlp/.venv (macOS)
+    cmds:
+      - task: "{{.GOOS}}:package:local"
+
   run:
     summary: Runs the application
     cmds:

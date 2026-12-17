@@ -128,6 +128,13 @@ tasks:
     cmds:
       - task: create:app:bundle
 
+  package:local:
+    summary: Packages the app for this dev machine, reusing nlp/.venv instead of embedding Python
+    deps:
+      - task: package
+    cmds:
+      - ./packaging/package-local-macos.sh "{{.BIN_DIR}}/{{.APP_NAME}}.app"
+
   package:dmg:
     summary: Packages the application into a styled `.dmg`
     deps:
