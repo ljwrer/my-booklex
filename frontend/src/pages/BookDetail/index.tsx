@@ -7,6 +7,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Loader2,
+  X,
 } from "lucide-react";
 import { AppService } from "../../../bindings/github.com/leijiawang/my-booklex/internal/app";
 import type {
@@ -75,6 +76,8 @@ export default function BookDetail() {
   const [knownStatus, setKnownStatus] = useState<KnownStatus>("all");
   const [page, setPage] = useState(1);
   const [pendingLemmas, setPendingLemmas] = useState<Set<string>>(new Set());
+  const [selectedLemmas, setSelectedLemmas] = useState<Set<string>>(new Set());
+  const [bulkPending, setBulkPending] = useState<"known" | "unknown" | null>(null);
 
   const minCount = (() => {
     const parsed = Number.parseInt(minCountInput, 10);
@@ -125,6 +128,10 @@ export default function BookDetail() {
     void loadWords();
   }, [loadWords]);
 
+  useEffect(() => {
+    setSelectedLemmas(new Set());
+  }, [selectedLevels, minCount, knownStatus, page]);
+
   const toggleLevel = (level: string) => {
     setPage(1);
     setSelectedLevels((prev) =>
@@ -134,6 +141,12 @@ export default function BookDetail() {
 
   const toggleKnown = async (word: BookWord) => {
     setPendingLemmas((prev) => new Set(prev).add(word.lemma));
+    setSelectedLemmas((prev) => {
+      if (!prev.has(word.lemma)) return prev;
+      const next = new Set(prev);
+      next.delete(word.lemma);
+      return next;
+    });
     setError(null);
     try {
       if (word.isKnown) {
@@ -166,6 +179,52 @@ export default function BookDetail() {
   const total = words?.total ?? 0;
   const pageSize = words?.pageSize ?? 50;
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
+
+  const toggleSelectWord = (lemma: string) => {
+    setSelectedLemmas((prev) => {
+      const next = new Set(prev);
+      if (next.has(lemma)) {
+        next.delete(lemma);
+      } else {
+        next.add(lemma);
+      }
+      return next;
+    });
+  };
+
+  const selectAllOnPage = () => {
+    setSelectedLemmas(new Set(items.map((word) => word.lemma)));
+  };
+
+  const invertSelectionOnPage = () => {
+    setSelectedLemmas((prev) => {
+      const next = new Set<string>();
+      for (const word of items) {
+        if (!prev.has(word.lemma)) next.add(word.lemma);
+      }
+      return next;
+    });
+  };
+
+  const handleBulkMark = async (markKnown: boolean) => {
+    const lemmas = [...selectedLemmas];
+    if (lemmas.length === 0) return;
+    setBulkPending(markKnown ? "known" : "unknown");
+    setError(null);
+    try {
+      if (markKnown) {
+        await AppService.MarkWordsKnown(lemmas);
+      } else {
+        await AppService.UnmarkWordsKnown(lemmas);
+      }
+      setSelectedLemmas(new Set());
+      await loadWords();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBulkPending(null);
+    }
+  };
 
   return (
     <div className="min-h-screen bg-background text-foreground">
@@ -311,10 +370,80 @@ export default function BookDetail() {
           </div>
         </section>
 
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <span className="text-sm text-muted-foreground">
+            {selectedLemmas.size > 0
+              ? `${selectedLemmas.size} selected`
+              : "Select words on this page to mark in bulk"}
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={items.length === 0 || loading || bulkPending !== null}
+              onClick={selectAllOnPage}
+            >
+              全选
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={items.length === 0 || loading || bulkPending !== null}
+              onClick={invertSelectionOnPage}
+            >
+              反选
+            </Button>
+            <Button
+              size="sm"
+              disabled={selectedLemmas.size === 0 || bulkPending !== null}
+              onClick={() => handleBulkMark(true)}
+            >
+              {bulkPending === "known" ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <Check className="size-3.5" />
+              )}
+              标记认识
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={selectedLemmas.size === 0 || bulkPending !== null}
+              onClick={() => handleBulkMark(false)}
+            >
+              {bulkPending === "unknown" ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <X className="size-3.5" />
+              )}
+              标记不认识
+            </Button>
+          </div>
+        </div>
+
         <div className="overflow-hidden rounded-xl border bg-card">
           <table className="w-full text-sm">
             <thead className="border-b bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground">
               <tr>
+                <th className="w-10 px-5 py-3">
+                  <input
+                    type="checkbox"
+                    aria-label="Select all on this page"
+                    checked={
+                      items.length > 0 &&
+                      items.every((word) => selectedLemmas.has(word.lemma))
+                    }
+                    disabled={items.length === 0 || loading || bulkPending !== null}
+                    onChange={(e) => {
+                      if (e.target.checked) {
+                        selectAllOnPage();
+                      } else {
+                        setSelectedLemmas(new Set());
+                      }
+                    }}
+                    className="size-4 accent-primary"
+                  />
+                </th>
                 <th className="px-5 py-3 font-medium">Lemma</th>
                 <th className="w-28 px-5 py-3 font-medium">CEFR</th>
                 <th className="w-28 px-5 py-3 text-right font-medium">Count</th>
@@ -324,14 +453,14 @@ export default function BookDetail() {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={4} className="px-5 py-16 text-center text-muted-foreground">
+                  <td colSpan={5} className="px-5 py-16 text-center text-muted-foreground">
                     <Loader2 className="mr-2 inline size-4 animate-spin" />
                     Loading vocabulary...
                   </td>
                 </tr>
               ) : items.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="px-5 py-16 text-center text-muted-foreground">
+                  <td colSpan={5} className="px-5 py-16 text-center text-muted-foreground">
                     No words match the current filters.
                   </td>
                 </tr>
@@ -343,6 +472,16 @@ export default function BookDetail() {
                       key={word.lemma}
                       className="border-t transition-colors hover:bg-muted/30"
                     >
+                      <td className="px-5 py-2.5">
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${word.lemma}`}
+                          checked={selectedLemmas.has(word.lemma)}
+                          disabled={bulkPending !== null}
+                          onChange={() => toggleSelectWord(word.lemma)}
+                          className="size-4 accent-primary"
+                        />
+                      </td>
                       <td className="px-5 py-2.5 font-medium">{word.lemma}</td>
                       <td className="px-5 py-2.5">
                         {word.cefrLevel ? (
@@ -365,7 +504,7 @@ export default function BookDetail() {
                         <Button
                           variant={word.isKnown ? "secondary" : "outline"}
                           size="sm"
-                          disabled={pending}
+                          disabled={pending || bulkPending !== null}
                           onClick={() => toggleKnown(word)}
                           title={
                             word.isKnown

@@ -42,6 +42,10 @@ export function MarkWordKnown(lemma: string): $CancellablePromise<void> {
     return $Call.ByID(213657987, lemma);
 }
 
+export function MarkWordsKnown(lemmas: string[] | null): $CancellablePromise<void> {
+    return $Call.ByID(38680060, lemmas);
+}
+
 /**
  * SelectAndAnalyzeBook opens a file picker, asks for overwrite confirmation
  * when a book with the same title exists, analyzes the file, and saves it.
@@ -52,4 +56,8 @@ export function SelectAndAnalyzeBook(): $CancellablePromise<$models.AnalyzeBookR
 
 export function UnmarkWordKnown(lemma: string): $CancellablePromise<void> {
     return $Call.ByID(1528615114, lemma);
+}
+
+export function UnmarkWordsKnown(lemmas: string[] | null): $CancellablePromise<void> {
+    return $Call.ByID(156339047, lemmas);
 }

@@ -81,3 +81,82 @@ func (s *KnownWordService) ListKnownWords() ([]string, error) {
 	}
 	return lemmas, nil
 }
+
+// MarkWordsKnown marks multiple English lemmas as globally known in one transaction.
+func (s *KnownWordService) MarkWordsKnown(lemmas []string) error {
+	if len(lemmas) == 0 {
+		return nil
+	}
+	normalized := make([]string, len(lemmas))
+	for i, lemma := range lemmas {
+		n, err := normalizeLemmaInput(lemma)
+		if err != nil {
+			return err
+		}
+		normalized[i] = n
+	}
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return fmt.Errorf("begin transaction: %w", err)
+	}
+	defer tx.Rollback()
+
+	stmt, err := tx.Prepare(
+		`INSERT OR IGNORE INTO known_words (language, lemma, created_at) VALUES ('en', ?, ?)`,
+	)
+	if err != nil {
+		return fmt.Errorf("prepare known word insert: %w", err)
+	}
+	defer stmt.Close()
+
+	now := time.Now().UTC().Format(time.RFC3339)
+	for _, lemma := range normalized {
+		if _, err := stmt.Exec(lemma, now); err != nil {
+			return fmt.Errorf("mark word known %q: %w", lemma, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit known words: %w", err)
+	}
+	return nil
+}
+
+// UnmarkWordsKnown removes multiple English lemmas from the known-words list in one transaction.
+func (s *KnownWordService) UnmarkWordsKnown(lemmas []string) error {
+	if len(lemmas) == 0 {
+		return nil
+	}
+	normalized := make([]string, len(lemmas))
+	for i, lemma := range lemmas {
+		n, err := normalizeLemmaInput(lemma)
+		if err != nil {
+			return err
+		}
+		normalized[i] = n
+	}
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return fmt.Errorf("begin transaction: %w", err)
+	}
+	defer tx.Rollback()
+
+	stmt, err := tx.Prepare(
+		`DELETE FROM known_words WHERE language = 'en' AND lemma = ?`,
+	)
+	if err != nil {
+		return fmt.Errorf("prepare known word delete: %w", err)
+	}
+	defer stmt.Close()
+
+	for _, lemma := range normalized {
+		if _, err := stmt.Exec(lemma); err != nil {
+			return fmt.Errorf("unmark word known %q: %w", lemma, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit known words: %w", err)
+	}
+	return nil
+}

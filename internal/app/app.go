@@ -117,6 +117,20 @@ func (s *AppService) UnmarkWordKnown(lemma string) error {
 	return nil
 }
 
+func (s *AppService) MarkWordsKnown(lemmas []string) error {
+	if err := s.known.MarkWordsKnown(lemmas); err != nil {
+		return formatServiceError(err)
+	}
+	return nil
+}
+
+func (s *AppService) UnmarkWordsKnown(lemmas []string) error {
+	if err := s.known.UnmarkWordsKnown(lemmas); err != nil {
+		return formatServiceError(err)
+	}
+	return nil
+}
+
 func (s *AppService) ListKnownWords() ([]string, error) {
 	lemmas, err := s.known.ListKnownWords()
 	if err != nil {
