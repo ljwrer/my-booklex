@@ -6,6 +6,7 @@ import {
   CheckCheck,
   ChevronLeft,
   ChevronRight,
+  Download,
   Loader2,
   X,
 } from "lucide-react";
@@ -67,6 +68,7 @@ export default function BookDetail() {
   const bookId = Number(params.id);
 
   const [book, setBook] = useState<Book | null>(null);
+  const [unknownCount, setUnknownCount] = useState<number | null>(null);
   const [words, setWords] = useState<PaginatedWords | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -78,6 +80,8 @@ export default function BookDetail() {
   const [pendingLemmas, setPendingLemmas] = useState<Set<string>>(new Set());
   const [selectedLemmas, setSelectedLemmas] = useState<Set<string>>(new Set());
   const [bulkPending, setBulkPending] = useState<"known" | "unknown" | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const minCount = (() => {
     const parsed = Number.parseInt(minCountInput, 10);
@@ -102,6 +106,26 @@ export default function BookDetail() {
       cancelled = true;
     };
   }, [bookId]);
+
+  const loadUnknownCount = useCallback(async () => {
+    if (!Number.isInteger(bookId) || bookId <= 0) return;
+    try {
+      const result = await AppService.ListBookWords(bookId, {
+        cefrLevels: null,
+        minCount: 0,
+        knownStatus: "unknown",
+        page: 1,
+        pageSize: 1,
+      });
+      setUnknownCount(result?.total ?? 0);
+    } catch {
+      // Keep the previously displayed count on failure.
+    }
+  }, [bookId]);
+
+  useEffect(() => {
+    void loadUnknownCount();
+  }, [loadUnknownCount]);
 
   const loadWords = useCallback(async () => {
     if (!Number.isInteger(bookId) || bookId <= 0) return;
@@ -154,7 +178,7 @@ export default function BookDetail() {
       } else {
         await AppService.MarkWordKnown(word.lemma);
       }
-      await loadWords();
+      await Promise.all([loadWords(), loadUnknownCount()]);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -206,6 +230,29 @@ export default function BookDetail() {
     });
   };
 
+  const handleExport = async () => {
+    if (!Number.isInteger(bookId) || bookId <= 0) return;
+    setExporting(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const path = await AppService.ExportBookWords(bookId, {
+        cefrLevels: selectedLevels.length > 0 ? selectedLevels : null,
+        minCount,
+        knownStatus,
+        page: 1,
+        pageSize: 50,
+      });
+      if (path) {
+        setNotice(`Exported matching words to ${path}`);
+      }
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const handleBulkMark = async (markKnown: boolean) => {
     const lemmas = [...selectedLemmas];
     if (lemmas.length === 0) return;
@@ -218,7 +265,7 @@ export default function BookDetail() {
         await AppService.UnmarkWordsKnown(lemmas);
       }
       setSelectedLemmas(new Set());
-      await loadWords();
+      await Promise.all([loadWords(), loadUnknownCount()]);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -248,16 +295,37 @@ export default function BookDetail() {
       </header>
 
       <main className="mx-auto max-w-5xl px-6 py-8">
-        <div className="mb-6">
-          <h1 className="text-2xl font-semibold tracking-tight">
-            {book ? book.title : "Book vocabulary"}
-          </h1>
-          {book && (
-            <p className="mt-1 text-sm text-muted-foreground">
-              {book.wordCount.toLocaleString()} words ·{" "}
-              {book.uniqueLemmaCount.toLocaleString()} unique lemmas
-            </p>
-          )}
+        <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight">
+              {book ? book.title : "Book vocabulary"}
+            </h1>
+            {book && (
+              <p className="mt-1 text-sm text-muted-foreground">
+                {book.wordCount.toLocaleString()} words ·{" "}
+                {book.uniqueLemmaCount.toLocaleString()} unique lemmas ·{" "}
+                <span className="font-medium text-foreground">
+                  {unknownCount === null
+                    ? "…"
+                    : unknownCount.toLocaleString()}
+                </span>{" "}
+                unknown
+              </p>
+            )}
+          </div>
+          <Button
+            variant="outline"
+            onClick={handleExport}
+            disabled={exporting || loading}
+            title="Export all words matching the current filters to CSV"
+          >
+            {exporting ? (
+              <Loader2 className="size-4 animate-spin" />
+            ) : (
+              <Download className="size-4" />
+            )}
+            {exporting ? "Exporting..." : "Export CSV"}
+          </Button>
         </div>
 
         {error && (
@@ -266,6 +334,12 @@ export default function BookDetail() {
             className="mb-4 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
           >
             {error}
+          </div>
+        )}
+
+        {notice && (
+          <div className="mb-4 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-700">
+            {notice}
           </div>
         )}
 

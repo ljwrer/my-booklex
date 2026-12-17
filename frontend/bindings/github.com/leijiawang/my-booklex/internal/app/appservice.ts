@@ -22,6 +22,14 @@ export function DeleteBook(bookID: number): $CancellablePromise<void> {
     return $Call.ByID(2858957299, bookID);
 }
 
+/**
+ * ExportBookWords exports all words matching the current filters to a CSV file.
+ * Returns the chosen file path, or an empty string if the user cancelled.
+ */
+export function ExportBookWords(bookID: number, filters: models$0.WordFilters): $CancellablePromise<string> {
+    return $Call.ByID(2482748967, bookID, filters);
+}
+
 export function GetBook(bookID: number): $CancellablePromise<models$0.Book | null> {
     return $Call.ByID(173321286, bookID);
 }

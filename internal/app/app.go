@@ -3,6 +3,8 @@ package app
 import (
 	"errors"
 	"fmt"
+	"os"
+	"strings"
 	"sync"
 
 	"github.com/leijiawang/my-booklex/internal/models"
@@ -129,6 +131,59 @@ func (s *AppService) UnmarkWordsKnown(lemmas []string) error {
 		return formatServiceError(err)
 	}
 	return nil
+}
+
+// ExportBookWords exports all words matching the current filters to a CSV file.
+// Returns the chosen file path, or an empty string if the user cancelled.
+func (s *AppService) ExportBookWords(bookID int64, filters models.WordFilters) (string, error) {
+	book, err := s.books.GetBook(bookID)
+	if err != nil {
+		return "", formatServiceError(err)
+	}
+
+	wailsApp := application.Get()
+	if wailsApp == nil {
+		return "", errors.New("application is not initialized")
+	}
+
+	filename := exportFilename(book.Title)
+	path, err := wailsApp.Dialog.SaveFile().
+		SetFilename(filename).
+		AddFilter("CSV files (*.csv)", "*.csv").
+		PromptForSingleSelection()
+	if err != nil {
+		return "", fmt.Errorf("open save dialog: %w", err)
+	}
+	if path == "" {
+		return "", nil
+	}
+	if !strings.HasSuffix(strings.ToLower(path), ".csv") {
+		path += ".csv"
+	}
+
+	data, err := s.books.ExportBookWordsCSV(bookID, filters)
+	if err != nil {
+		return "", formatServiceError(err)
+	}
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		return "", fmt.Errorf("write export file: %w", err)
+	}
+	return path, nil
+}
+
+func exportFilename(title string) string {
+	cleaned := strings.Map(func(r rune) rune {
+		switch r {
+		case '/', '\\', ':', '*', '?', '"', '<', '>', '|':
+			return '-'
+		}
+		return r
+	}, strings.TrimSpace(title))
+	cleaned = strings.Trim(cleaned, ". ")
+	if cleaned == "" {
+		cleaned = "book"
+	}
+	return cleaned + "-words.csv"
 }
 
 func (s *AppService) ListKnownWords() ([]string, error) {
