@@ -1,12 +1,14 @@
 package models
 
 // WordFilters controls vocabulary querying for a book.
-// Zero values mean "not set" for MinCount, Page, and PageSize.
+// Zero values mean "not set" for MinCount, Query, Page, and PageSize.
 // KnownStatus accepts "all", "known", "unknown", or "unmarked".
+// Query is an optional case-insensitive substring match on the lemma.
 type WordFilters struct {
 	CEFRLevels  []string `json:"cefrLevels"`
 	MinCount    int      `json:"minCount"`
 	KnownStatus string   `json:"knownStatus"`
+	Query       string   `json:"query"`
 	Page        int      `json:"page"`
 	PageSize    int      `json:"pageSize"`
 }

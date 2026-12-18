@@ -9,6 +9,7 @@ import {
   Download,
   FileText,
   Loader2,
+  Search,
   Volume2,
   X,
 } from "lucide-react";
@@ -121,6 +122,8 @@ export default function BookDetail() {
   const [selectedLevels, setSelectedLevels] = useState<string[]>([]);
   const [minCountInput, setMinCountInput] = useState("");
   const [knownStatus, setKnownStatus] = useState<KnownStatus>("all");
+  const [searchInput, setSearchInput] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
   const [page, setPage] = useState(1);
   const [pendingLemmas, setPendingLemmas] = useState<Set<string>>(new Set());
   const [selectedLemmas, setSelectedLemmas] = useState<Set<string>>(new Set());
@@ -144,6 +147,13 @@ export default function BookDetail() {
     const parsed = Number.parseInt(minCountInput, 10);
     return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
   })();
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setSearchQuery(searchInput.trim());
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [searchInput]);
 
   useEffect(() => {
     if (!Number.isInteger(bookId) || bookId <= 0) {
@@ -171,6 +181,7 @@ export default function BookDetail() {
         cefrLevels: null,
         minCount: 0,
         knownStatus: "unknown",
+        query: "",
         page: 1,
         pageSize: 1,
       };
@@ -199,6 +210,7 @@ export default function BookDetail() {
         cefrLevels: selectedLevels.length > 0 ? selectedLevels : null,
         minCount,
         knownStatus,
+        query: searchQuery,
         page,
         pageSize: 50,
       };
@@ -209,7 +221,7 @@ export default function BookDetail() {
     } finally {
       setLoading(false);
     }
-  }, [bookId, selectedLevels, minCount, knownStatus, page]);
+  }, [bookId, selectedLevels, minCount, knownStatus, searchQuery, page]);
 
   useEffect(() => {
     void loadWords();
@@ -217,7 +229,7 @@ export default function BookDetail() {
 
   useEffect(() => {
     setSelectedLemmas(new Set());
-  }, [selectedLevels, minCount, knownStatus, page]);
+  }, [selectedLevels, minCount, knownStatus, searchQuery, page]);
 
   const stopAudioPlayback = () => {
     speechRequestRef.current += 1;
@@ -386,11 +398,16 @@ export default function BookDetail() {
     setSelectedLevels([]);
     setMinCountInput("");
     setKnownStatus("all");
+    setSearchInput("");
+    setSearchQuery("");
     setPage(1);
   };
 
   const hasActiveFilters =
-    selectedLevels.length > 0 || minCount > 0 || knownStatus !== "all";
+    selectedLevels.length > 0 ||
+    minCount > 0 ||
+    knownStatus !== "all" ||
+    searchInput.trim() !== "";
   const items = words?.items ?? [];
   const total = words?.total ?? 0;
   const pageSize = words?.pageSize ?? 50;
@@ -432,6 +449,7 @@ export default function BookDetail() {
         cefrLevels: selectedLevels.length > 0 ? selectedLevels : null,
         minCount,
         knownStatus,
+        query: searchQuery,
         page: 1,
         pageSize: 50,
       };
@@ -558,6 +576,29 @@ export default function BookDetail() {
 
         <section className="mb-5 rounded-xl border bg-card p-4">
           <div className="flex flex-wrap items-start gap-x-8 gap-y-4">
+            <div>
+              <label
+                htmlFor="word-search"
+                className="mb-2 block text-xs font-medium uppercase tracking-wide text-muted-foreground"
+              >
+                Search
+              </label>
+              <div className="relative">
+                <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                <input
+                  id="word-search"
+                  type="search"
+                  placeholder="Search words..."
+                  value={searchInput}
+                  onChange={(e) => {
+                    setPage(1);
+                    setSearchInput(e.target.value);
+                  }}
+                  className="h-8 w-44 rounded-lg border bg-background pr-2.5 pl-8 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+                />
+              </div>
+            </div>
+
             <div>
               <div className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
                 CEFR levels

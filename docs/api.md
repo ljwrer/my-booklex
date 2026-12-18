@@ -66,6 +66,7 @@ interface WordFilters {
   cefrLevels?: string[];
   minCount?: number;
   knownStatus?: "all" | "known" | "unknown" | "unmarked";
+  query?: string;
   page?: number;
   pageSize?: number;
 }
@@ -90,6 +91,7 @@ Rules:
 - `cefrLevels` empty/omitted = no restriction.
 - `minCount` omitted = no restriction.
 - `knownStatus` defaults to `"all"`. `known` means marked 认识, `unknown` means marked 不认识, and `unmarked` means not marked. `unmarked`/`unknown` do not exclude words with `cefrLevel = null`.
+- `query` is an optional case-insensitive substring match on `lemma` (wildcard characters `%`, `_`, `\` are matched literally). Empty/whitespace = no restriction. Exports use the same filters.
 - `page` defaults to 1; `pageSize` defaults to 50.
 - Default sort: `count DESC, lemma ASC`.
 - Invalid inputs return `INVALID_INPUT`.

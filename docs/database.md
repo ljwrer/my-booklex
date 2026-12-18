@@ -124,5 +124,6 @@ WHERE s.book_id = ?;
   - CEFR levels: one or more of A1–C2 (empty = no restriction).
   - Minimum count: `count >= minCount` when provided.
   - Word status: `all` (default), `known`, `unknown`, `unmarked`. `unknown` is the explicitly marked 不认识 state; `unmarked` has no row. Neither excludes `cefr_level IS NULL`.
+  - Search query: optional case-insensitive substring match on `lemma` via `LIKE ? ESCAPE '\'` with wildcards escaped so user input matches literally (empty/whitespace = no restriction).
 - Pagination: `page` (default 1), `pageSize` (default 50). `total` counts all matching rows before pagination.
 - Default ordering: `count DESC, lemma ASC`.

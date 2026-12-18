@@ -349,6 +349,13 @@ const (
 	maxPageSize     = 200
 )
 
+// escapeLikePattern escapes LIKE wildcards so user input is matched literally.
+// Use together with ESCAPE '\'.
+func escapeLikePattern(value string) string {
+	replacer := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+	return replacer.Replace(value)
+}
+
 // ListBookWords returns filtered, paginated vocabulary entries for a book.
 func (s *BookService) ListBookWords(bookID int64, filters models.WordFilters) (*models.PaginatedWords, error) {
 	if _, err := s.GetBook(bookID); err != nil {
@@ -421,6 +428,10 @@ func (s *BookService) ListBookWords(bookID int64, filters models.WordFilters) (*
 		where += ` AND ws.status = 'unknown'`
 	case "unmarked":
 		where += ` AND ws.status IS NULL`
+	}
+	if query := strings.ToLower(strings.TrimSpace(filters.Query)); query != "" {
+		where += ` AND s.lemma LIKE ? ESCAPE '\'`
+		args = append(args, "%"+escapeLikePattern(query)+"%")
 	}
 
 	var total int
