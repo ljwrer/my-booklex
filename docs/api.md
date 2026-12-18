@@ -94,6 +94,33 @@ Rules:
 - Default sort: `count DESC, lemma ASC`.
 - Invalid inputs return `INVALID_INPUT`.
 
+#### GetWordDetails(bookID, lemma)
+
+Returns the offline dictionary entry and stored example sentences for a lemma in a book.
+
+```ts
+interface LemmaExample {
+  sentence: string;
+  match: string;
+}
+
+interface WordDetails {
+  lemma: string;
+  phonetic: string;
+  translation: string;
+  definition: string;
+  examples: LemmaExample[];
+}
+```
+
+Behavior:
+
+- Normalize lemma in Go: trim + Unicode lowercase. Empty → `INVALID_LEMMA`.
+- Unknown `bookID` → `NOT_FOUND`.
+- Dictionary lookups go through the Python process (`lookup_word`); missing dictionary entries return empty `phonetic`/`translation`/`definition`.
+- `examples` contain up to 3 sentences from the book (empty array for books imported without examples).
+- Python/process failures → `NLP_PROCESSING_ERROR`.
+
 #### SetWordStatus(lemma, status)
 
 Sets the global status of an English lemma. `status` is `"known"`, `"unknown"`, or `"unmarked"`.
@@ -153,17 +180,54 @@ Persistent Python subprocess. One JSON object per line.
     "word_count": 12500,
     "unique_lemma_count": 1800,
     "words": [
-      { "lemma": "example", "cefr_level": "B1", "count": 25 },
-      { "lemma": "unlistedword", "cefr_level": null, "count": 3 }
+      {
+        "lemma": "example",
+        "cefr_level": "B1",
+        "count": 25,
+        "examples": [
+          { "sentence": "This is an example sentence.", "match": "example" }
+        ]
+      },
+      {
+        "lemma": "unlistedword",
+        "cefr_level": null,
+        "count": 3,
+        "examples": []
+      }
     ]
   }
 }
 ```
 
-- `words` contains aggregated lemma statistics only; no text, original word forms, or tokens.
+- `words` contains aggregated lemma statistics plus up to 3 example sentences per lemma from the original text (`examples`). The sentence limit is 400 characters; `match` is the original token form for highlighting. No other text or token-level records are returned.
 - Lemmas are normalized (trimmed, Unicode lowercase, non-empty).
 - `unique_lemma_count` = `words.length`; `word_count` = sum of all `count`.
 - `cefr_level` is A1–C2 or `null`.
+
+#### Lookup word request
+
+```json
+{
+  "id": "request-002",
+  "type": "lookup_word",
+  "lemma": "example"
+}
+```
+
+Success response data:
+
+```json
+{
+  "lemma": "example",
+  "phonetic": "ɪɡˈzɑːmpl",
+  "translation": "n. 例子, 范例 ...",
+  "definition": "n. an item of information ..."
+}
+```
+
+- `lemma` is normalized by Python (trimmed, Unicode lowercase).
+- Missing dictionary entries return empty strings; this is not an error per se (only invalid requests are errors).
+- Data source: bundled offline dictionary in `nlp/data/dictionary` derived from ECDICT (MIT License).
 
 ### 3.3 Error Response
 
@@ -194,4 +258,4 @@ Python error codes: `UNSUPPORTED_FORMAT`, `FILE_READ_ERROR`, `TEXT_EXTRACTION_ER
 
 **Go:** Wails bindings, input validation, file picker, temp file cleanup, duplicate-title prompt/overwrite, Python process management, all SQLite access and transactions, error mapping.
 
-**Python:** EPUB/TXT text extraction, spaCy tokenization/lemmatization, lemma normalization, filtering, CEFR lookup by normalized lemma (`null` if missing), aggregation. No SQLite, no HTTP server.
+**Python:** EPUB/TXT text extraction, spaCy tokenization/lemmatization, lemma normalization, filtering, CEFR lookup by normalized lemma (`null` if missing), aggregation, example-sentence selection, offline dictionary lookup. No SQLite, no HTTP server.

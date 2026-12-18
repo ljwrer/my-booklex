@@ -24,6 +24,15 @@ export interface BookWord {
 }
 
 /**
+ * LemmaExample is a sentence from the original book showing a lemma in use.
+ * Match is the original token form that lemmatized to the lemma.
+ */
+export interface LemmaExample {
+    "sentence": string;
+    "match": string;
+}
+
+/**
  * PaginatedWords is a page of vocabulary entries.
  */
 export interface PaginatedWords {
@@ -31,6 +40,17 @@ export interface PaginatedWords {
     "total": number;
     "page": number;
     "pageSize": number;
+}
+
+/**
+ * WordDetails is the dictionary entry and original-book examples for a word.
+ */
+export interface WordDetails {
+    "lemma": string;
+    "phonetic": string;
+    "translation": string;
+    "definition": string;
+    "examples": LemmaExample[] | null;
 }
 
 /**

@@ -92,12 +92,23 @@ func validateAnalysisData(data *nlp.AnalyzeData) ([]models.LemmaStat, error) {
 		if w.CEFRLevel != nil && !validCEFRLevels[*w.CEFRLevel] {
 			return nil, fmt.Errorf("%w: invalid CEFR level %q for %q", ErrInvalidAnalysis, *w.CEFRLevel, lemma)
 		}
+		examples := make([]models.LemmaExample, 0, len(w.Examples))
+		for _, ex := range w.Examples {
+			examples = append(examples, models.LemmaExample{
+				Sentence: ex.Sentence,
+				Match:    ex.Match,
+			})
+		}
+		if _, err := validateLemmaExamples(examples); err != nil {
+			return nil, fmt.Errorf("%w: lemma %q: %v", ErrInvalidAnalysis, lemma, err)
+		}
 		seen[lemma] = true
 		total += w.Count
 		stats = append(stats, models.LemmaStat{
 			Lemma:     lemma,
 			CEFRLevel: w.CEFRLevel,
 			Count:     w.Count,
+			Examples:  examples,
 		})
 	}
 
@@ -115,4 +126,35 @@ func validateAnalysisData(data *nlp.AnalyzeData) ([]models.LemmaStat, error) {
 	}
 
 	return stats, nil
+}
+
+// GetWordDetails returns the dictionary entry and original-book examples for
+// a lemma in the given book.
+func (s *AnalyzerService) GetWordDetails(bookID int64, lemma string) (*models.WordDetails, error) {
+	normalized := strings.ToLower(strings.TrimSpace(lemma))
+	if normalized == "" {
+		return nil, fmt.Errorf("%w: lemma is empty", ErrInvalidLemma)
+	}
+
+	examples, err := s.books.GetWordExamples(bookID, normalized)
+	if err != nil {
+		return nil, err
+	}
+
+	lookup, err := s.runner.LookupWord(normalized)
+	if err != nil {
+		var protoErr *nlp.ProtocolError
+		if errors.As(err, &protoErr) {
+			return nil, &AnalysisError{Code: protoErr.Code, Message: protoErr.Message}
+		}
+		return nil, &AnalysisError{Code: nlp.CodeNLPProcessingError, Message: err.Error()}
+	}
+
+	return &models.WordDetails{
+		Lemma:       normalized,
+		Phonetic:    lookup.Phonetic,
+		Translation: lookup.Translation,
+		Definition:  lookup.Definition,
+		Examples:    examples,
+	}, nil
 }

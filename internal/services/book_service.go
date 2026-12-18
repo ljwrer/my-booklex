@@ -6,8 +6,14 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ljwrer/my-booklex/internal/models"
+)
+
+const (
+	maxExamplesPerLemma     = 3
+	maxExampleSentenceRunes = 400
 )
 
 var (
@@ -86,6 +92,14 @@ func (s *BookService) CreateBook(input models.CreateBookInput) (*models.Book, er
 	}
 	defer stmt.Close()
 
+	exampleStmt, err := tx.Prepare(
+		`INSERT INTO book_lemma_examples (book_id, lemma, position, sentence, match) VALUES (?, ?, ?, ?, ?)`,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("prepare lemma example insert: %w", err)
+	}
+	defer exampleStmt.Close()
+
 	for _, w := range words {
 		var level any
 		if w.CEFRLevel != nil {
@@ -93,6 +107,11 @@ func (s *BookService) CreateBook(input models.CreateBookInput) (*models.Book, er
 		}
 		if _, err := stmt.Exec(bookID, w.Lemma, level, w.Count); err != nil {
 			return nil, fmt.Errorf("insert lemma stat %q: %w", w.Lemma, err)
+		}
+		for i, ex := range w.Examples {
+			if _, err := exampleStmt.Exec(bookID, w.Lemma, i, ex.Sentence, ex.Match); err != nil {
+				return nil, fmt.Errorf("insert lemma example %q: %w", w.Lemma, err)
+			}
 		}
 	}
 
@@ -225,12 +244,77 @@ func validateLemmaStats(words []models.LemmaStat) ([]models.LemmaStat, int, erro
 				level = &lv
 			}
 		}
+		examples, err := validateLemmaExamples(w.Examples)
+		if err != nil {
+			return nil, 0, fmt.Errorf("%w: lemma %q: %v", ErrInvalidInput, lemma, err)
+		}
 		seen[lemma] = true
 		total += w.Count
-		normalized = append(normalized, models.LemmaStat{Lemma: lemma, CEFRLevel: level, Count: w.Count})
+		normalized = append(normalized, models.LemmaStat{
+			Lemma:     lemma,
+			CEFRLevel: level,
+			Count:     w.Count,
+			Examples:  examples,
+		})
 	}
 
 	return normalized, total, nil
+}
+
+func validateLemmaExamples(input []models.LemmaExample) ([]models.LemmaExample, error) {
+	if len(input) > maxExamplesPerLemma {
+		return nil, fmt.Errorf("too many examples (max %d)", maxExamplesPerLemma)
+	}
+	examples := make([]models.LemmaExample, 0, len(input))
+	seen := make(map[string]bool, len(input))
+	for _, ex := range input {
+		sentence := strings.TrimSpace(ex.Sentence)
+		match := strings.TrimSpace(ex.Match)
+		if sentence == "" || match == "" {
+			return nil, fmt.Errorf("example sentence and match must be non-empty")
+		}
+		if utf8.RuneCountInString(sentence) > maxExampleSentenceRunes {
+			return nil, fmt.Errorf("example sentence is too long (max %d characters)", maxExampleSentenceRunes)
+		}
+		if seen[sentence] {
+			return nil, fmt.Errorf("duplicate example sentence")
+		}
+		seen[sentence] = true
+		examples = append(examples, models.LemmaExample{Sentence: sentence, Match: match})
+	}
+	return examples, nil
+}
+
+// GetWordExamples returns the stored example sentences for a lemma in a book.
+func (s *BookService) GetWordExamples(bookID int64, lemma string) ([]models.LemmaExample, error) {
+	if _, err := s.GetBook(bookID); err != nil {
+		return nil, err
+	}
+
+	rows, err := s.db.Query(
+		`SELECT sentence, match
+		 FROM book_lemma_examples
+		 WHERE book_id = ? AND lemma = ?
+		 ORDER BY position ASC`,
+		bookID, lemma,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("query word examples: %w", err)
+	}
+	defer rows.Close()
+
+	examples := make([]models.LemmaExample, 0)
+	for rows.Next() {
+		var ex models.LemmaExample
+		if err := rows.Scan(&ex.Sentence, &ex.Match); err != nil {
+			return nil, fmt.Errorf("scan word example: %w", err)
+		}
+		examples = append(examples, ex)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate word examples: %w", err)
+	}
+	return examples, nil
 }
 
 // HasTitle reports whether a book with the same title (trimmed, case-insensitive)

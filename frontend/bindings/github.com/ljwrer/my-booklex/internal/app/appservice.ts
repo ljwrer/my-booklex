@@ -43,6 +43,14 @@ export function GetBook(bookID: number): $CancellablePromise<models$0.Book | nul
     return $Call.ByID(3480811865, bookID);
 }
 
+/**
+ * GetWordDetails returns the offline dictionary entry and original-book
+ * example sentences for a lemma in the given book.
+ */
+export function GetWordDetails(bookID: number, lemma: string): $CancellablePromise<models$0.WordDetails | null> {
+    return $Call.ByID(3829453530, bookID, lemma);
+}
+
 export function ListBookWords(bookID: number, filters: models$0.WordFilters): $CancellablePromise<models$0.PaginatedWords | null> {
     return $Call.ByID(2995227962, bookID, filters);
 }

@@ -74,7 +74,7 @@ jobs:
 
           # Copy the NLP scripts (no virtualenv, caches, or tests).
           Copy-Item nlp\main.py, nlp\errors.py "$stage\nlp\"
-          Copy-Item nlp\analyzer, nlp\parsers "$stage\nlp\" -Recurse
+          Copy-Item nlp\analyzer, nlp\parsers, nlp\data "$stage\nlp\" -Recurse
           Get-ChildItem "$stage\nlp" -Recurse -Directory -Filter '__pycache__' | Remove-Item -Recurse -Force
 
           # Copy the app executable and usage notes.
@@ -187,7 +187,7 @@ jobs:
           mkdir -p "$nlp_dir"
 
           cp nlp/main.py nlp/errors.py "$nlp_dir/"
-          cp -R nlp/analyzer nlp/parsers "$nlp_dir/"
+          cp -R nlp/analyzer nlp/parsers nlp/data "$nlp_dir/"
           find "$nlp_dir" -type d -name '__pycache__' -exec rm -rf {} +
 
           # Relocatable standalone CPython (python-build-standalone).

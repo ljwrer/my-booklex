@@ -10,6 +10,7 @@ Managed exclusively by the Go backend through `database/sql` using the pure Go d
 
 - `books`
 - `book_lemma_stats`
+- `book_lemma_examples`
 - `word_status`
 
 No separate global `lemmas` table.
@@ -43,6 +44,20 @@ CREATE TABLE IF NOT EXISTS book_lemma_stats (
     )
 );
 
+CREATE TABLE IF NOT EXISTS book_lemma_examples (
+    book_id INTEGER NOT NULL,
+    lemma TEXT NOT NULL,
+    position INTEGER NOT NULL CHECK (position >= 0),
+    sentence TEXT NOT NULL,
+    match TEXT NOT NULL,
+
+    PRIMARY KEY (book_id, lemma, position),
+
+    FOREIGN KEY (book_id)
+        REFERENCES books(id)
+        ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS word_status (
     language TEXT NOT NULL DEFAULT 'en',
     lemma TEXT NOT NULL,
@@ -61,6 +76,7 @@ Notes:
 - `books.title` has no UNIQUE constraint. Duplicate-title handling is done in Go: compare trimmed titles case-insensitively; on user confirmation, an overwrite transaction deletes the existing book (cascade removes its stats) and inserts the new book.
 - `lemma` always stores the normalized form: trimmed, Unicode lowercase, non-empty.
 - `created_at` is a UTC RFC 3339 timestamp.
+- `book_lemma_examples` stores at most 3 rows per `(book_id, lemma)` (positions 0..2), each with the sentence text (<= 400 characters) and the original token `match` for highlighting. Rows are removed with the book via `ON DELETE CASCADE`; overwriting a book replaces its examples. Books imported before this table existed have no rows until re-imported.
 - The `word_status.language` column is kept with default `en`; the app currently supports English only.
 - `word_status.status` is `known` (认识) or `unknown` (不认识). A lemma with no row is `unmarked` (未标记), which is the default state.
 - On startup, legacy `known_words` rows (if present) are migrated into `word_status` with status `known` and the old table is dropped.

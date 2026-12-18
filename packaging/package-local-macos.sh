@@ -12,7 +12,7 @@ rm -rf "$nlp_dir"
 mkdir -p "$nlp_dir/python/bin"
 
 cp "$root/nlp/main.py" "$root/nlp/errors.py" "$nlp_dir/"
-cp -R "$root/nlp/analyzer" "$root/nlp/parsers" "$nlp_dir/"
+cp -R "$root/nlp/analyzer" "$root/nlp/parsers" "$root/nlp/data" "$nlp_dir/"
 find "$nlp_dir" -type d -name '__pycache__' -exec rm -rf {} +
 
 # Wrapper that runs the project's virtualenv Python. PYTHONDONTWRITEBYTECODE

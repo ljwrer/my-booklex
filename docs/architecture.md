@@ -20,9 +20,9 @@ Personal, local use only. No accounts, cloud services, or remote backend.
 
 ## 3. Components
 
-1. **Frontend** — UI, book library, vocabulary list, filters, known-word controls. Calls Go through Wails bindings.
+1. **Frontend** — UI, book library, vocabulary list, filters, known-word controls, and the word-details panel (definition and example sentences). Calls Go through Wails bindings.
 2. **Go backend** — Application logic, SQLite access, file selection, temporary file cleanup, Python process management.
-3. **Python NLP process** — Text extraction, tokenization, lemmatization, CEFR lookup, frequency aggregation. Returns aggregated lemma statistics only.
+3. **Python NLP process** — Text extraction, tokenization, lemmatization, CEFR lookup, frequency aggregation, example-sentence selection, and offline dictionary lookup. Python never accesses SQLite.
 
 Go communicates with Python through a local subprocess using JSON Lines over stdin/stdout. Python never accesses SQLite. No HTTP server or REST API.
 
@@ -33,7 +33,7 @@ Go communicates with Python through a local subprocess using JSON Lines over std
 3. Go validates the format (EPUB or TXT).
 4. Go creates a temporary copy if necessary.
 5. Go sends an `analyze_book` request to the Python process.
-6. Python extracts the text and returns `word_count`, `unique_lemma_count`, and aggregated `words` (`lemma`, `cefr_level`, `count`).
+6. Python extracts the text and returns `word_count`, `unique_lemma_count`, and aggregated `words` (`lemma`, `cefr_level`, `count`, and up to three `examples` per lemma: `{sentence, match}` selected from the original text during the same analysis pass).
 7. Temporary files are deleted after analysis, whether it succeeds or fails.
 8. Go sets the book title to the filename without its extension.
 9. If a book with the same title already exists (compare trimmed titles case-insensitively), Go shows a native confirmation prompt: "A book with this title already exists. Do you want to overwrite it?"
@@ -47,13 +47,16 @@ Go communicates with Python through a local subprocess using JSON Lines over std
 - Proper nouns, words with accented characters, hyphenated words, and contractions are processed according to spaCy's tokenization and lemmatization.
 - Exclude punctuation, pure numbers, pure symbols, and empty lemmas.
 - Run spaCy on the original text, then normalize each lemma: trim, Unicode lowercase.
-- Aggregate counts by normalized lemma. Store no original word forms or token-level records.
+- Aggregate counts by normalized lemma. No token-level records are stored.
+- While counting, collect up to 3 example sentences per lemma from the same spaCy document. A sentence is eligible when it is non-empty and at most 400 characters after whitespace normalization; each example stores the sentence and the first matching original token form (`match`) used for highlighting. Duplicate sentences for the same lemma are skipped. Sentences longer than 400 characters are ignored.
 - CEFR lookup uses only the normalized lowercase lemma; if not found, store `NULL`. Do not guess.
 - `word_count` equals the sum of all lemma counts; `unique_lemma_count` equals the number of distinct lemmas.
+- Word details are looked up on demand: Go asks Python for the dictionary entry (`lookup_word`) and reads stored examples from SQLite. The bundled offline dictionary lives in `nlp/data/dictionary` (derived from ECDICT, MIT License) and is split into per-first-letter gzip JSON Lines buckets so only the needed bucket is loaded into memory.
 
 ## 6. Python Process
 
 - Long-running local subprocess, started and shut down by Go.
+- Supports `analyze_book` (EPUB/TXT analysis with examples) and `lookup_word` (offline dictionary lookup) requests.
 - One JSON request per line on stdin; one JSON response per line on stdout.
 - Stdout carries protocol messages only; diagnostic logs go to stderr.
 - Go validates responses (matching request ID, structure) and handles process errors; Python does not touch SQLite or the network.
@@ -72,9 +75,10 @@ Store only:
 
 - Book metadata (title, word count, unique lemma count, created time).
 - Aggregated lemma statistics per book.
+- A bounded set of example sentences per book/lemma (at most 3 short sentences, each with the matched surface form for highlighting).
 - Globally known English lemmas.
 
-Do not store original files, extracted text, individual tokens, original word forms, or intermediate NLP results.
+Do not store original files, full extracted text, individual token records, vocabulary beyond the bounded example sentences, or intermediate NLP results. Books imported before example sentences were introduced have no stored examples until they are re-imported.
 
 Word status is global with three states: `known` (认识), `unknown` (不认识), and `unmarked` (未标记, the default). Changing a word's status affects all books. Deleting a book never modifies `word_status`. Marking is allowed for lemmas that never appeared in any book.
 

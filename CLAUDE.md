@@ -44,10 +44,11 @@ No HTTP server is required for communication between Go and Python.
 
 ## Data Rules
 
-- Store book metadata and aggregated lemma statistics only.
-- Do not permanently store original book files or extracted text.
-- Do not store individual token records or original word forms.
+- Store book metadata, aggregated lemma statistics, and a bounded set of up to 3 short example sentences per book/lemma (sentence plus matched surface form for highlighting).
+- Do not permanently store original book files or full extracted text.
+- Do not store individual token records or original word forms beyond the matched surface form inside stored example sentences.
 - Store known-word status globally by language and lemma, not per book.
+- Dictionary definitions are served from the bundled offline dictionary (ECDICT, MIT) via Python; they are not stored in SQLite.
 - Use `NULL` when a CEFR level cannot be determined.
 - Clean up temporary files after processing, including when errors occur.
 - Store application data locally in SQLite.

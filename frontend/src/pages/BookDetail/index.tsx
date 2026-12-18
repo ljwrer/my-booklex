@@ -15,7 +15,9 @@ import { AppService } from "../../../bindings/github.com/ljwrer/my-booklex/inter
 import type {
   Book,
   BookWord,
+  LemmaExample,
   PaginatedWords,
+  WordDetails,
   WordFilters,
 } from "../../../bindings/github.com/ljwrer/my-booklex/internal/models";
 import { Button } from "@/components/ui/button";
@@ -65,6 +67,43 @@ function errorMessage(err: unknown): string {
   return "Something went wrong.";
 }
 
+function findWordMatchIndex(sentence: string, match: string): number {
+  const haystack = sentence.toLowerCase();
+  const needle = match.toLowerCase();
+  if (!needle) return -1;
+  const isWordChar = (ch: string) => /[a-z0-9]/.test(ch);
+  let from = 0;
+  while (true) {
+    const index = haystack.indexOf(needle, from);
+    if (index < 0) return -1;
+    const before = index > 0 ? haystack[index - 1] : "";
+    const after =
+      index + needle.length < haystack.length
+        ? haystack[index + needle.length]
+        : "";
+    const startsClean = !isWordChar(needle[0]) || !isWordChar(before);
+    const endsClean =
+      !isWordChar(needle[needle.length - 1]) || !isWordChar(after);
+    if (startsClean && endsClean) return index;
+    from = index + 1;
+  }
+}
+
+function HighlightedSentence({ example }: { example: LemmaExample }) {
+  const { sentence, match } = example;
+  const index = findWordMatchIndex(sentence, match);
+  if (index < 0) return <>{sentence}</>;
+  return (
+    <>
+      {sentence.slice(0, index)}
+      <mark className="rounded bg-amber-200 px-0.5 text-foreground">
+        {sentence.slice(index, index + match.length)}
+      </mark>
+      {sentence.slice(index + match.length)}
+    </>
+  );
+}
+
 export default function BookDetail() {
   const params = useParams<{ id: string }>();
   const bookId = Number(params.id);
@@ -87,6 +126,10 @@ export default function BookDetail() {
   const [bulkPending, setBulkPending] = useState<WordStatus | null>(null);
   const [exporting, setExporting] = useState<"csv" | "txt" | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [selectedWord, setSelectedWord] = useState<BookWord | null>(null);
+  const [wordDetails, setWordDetails] = useState<WordDetails | null>(null);
+  const [detailsLoading, setDetailsLoading] = useState(false);
+  const [detailsError, setDetailsError] = useState<string | null>(null);
 
   const minCount = (() => {
     const parsed = Number.parseInt(minCountInput, 10);
@@ -166,6 +209,48 @@ export default function BookDetail() {
   useEffect(() => {
     setSelectedLemmas(new Set());
   }, [selectedLevels, minCount, knownStatus, page]);
+
+  const openWordDetails = (word: BookWord) => {
+    setSelectedWord(word);
+    setWordDetails(null);
+    setDetailsError(null);
+    setDetailsLoading(true);
+  };
+
+  const closeWordDetails = () => {
+    setSelectedWord(null);
+    setWordDetails(null);
+    setDetailsError(null);
+    setDetailsLoading(false);
+  };
+
+  useEffect(() => {
+    if (!selectedWord) return;
+    let cancelled = false;
+    const lemma = selectedWord.lemma;
+    AppService.GetWordDetails(bookId, lemma)
+      .then((result) => {
+        if (!cancelled) setWordDetails(result ?? null);
+      })
+      .catch((err) => {
+        if (!cancelled) setDetailsError(errorMessage(err));
+      })
+      .finally(() => {
+        if (!cancelled) setDetailsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [bookId, selectedWord]);
+
+  useEffect(() => {
+    if (!selectedWord) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeWordDetails();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selectedWord]);
 
   const toggleLevel = (level: string) => {
     setPage(1);
@@ -604,7 +689,16 @@ export default function BookDetail() {
                           className="size-4 accent-primary"
                         />
                       </td>
-                      <td className="px-5 py-2.5 font-medium">{word.lemma}</td>
+                      <td className="px-5 py-2.5 font-medium">
+                        <button
+                          type="button"
+                          onClick={() => openWordDetails(word)}
+                          title="Show definition and examples"
+                          className="rounded-sm border-b border-dashed border-muted-foreground/40 text-left font-medium underline-offset-4 transition-colors hover:border-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                        >
+                          {word.lemma}
+                        </button>
+                      </td>
                       <td className="px-5 py-2.5">
                         {word.cefrLevel ? (
                           <span
@@ -717,6 +811,153 @@ export default function BookDetail() {
           </div>
         )}
       </main>
+
+      {selectedWord && (
+        <div
+          className="fixed inset-0 z-50 flex justify-end bg-black/30"
+          onClick={closeWordDetails}
+        >
+          <aside
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="word-details-title"
+            className="flex h-full w-full max-w-md flex-col overflow-y-auto border-l bg-background shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b bg-background px-6 py-4">
+              <div className="min-w-0">
+                <h2
+                  id="word-details-title"
+                  className="truncate text-2xl font-semibold tracking-tight"
+                >
+                  {selectedWord.lemma}
+                </h2>
+                <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                  {wordDetails?.phonetic && (
+                    <span className="font-mono">/{wordDetails.phonetic}/</span>
+                  )}
+                  {selectedWord.cefrLevel ? (
+                    <span
+                      className={
+                        "inline-flex rounded-md px-2 py-0.5 text-xs font-medium " +
+                        (CEFR_BADGE[selectedWord.cefrLevel] ??
+                          "bg-muted text-muted-foreground")
+                      }
+                    >
+                      {selectedWord.cefrLevel}
+                    </span>
+                  ) : null}
+                  <span>{selectedWord.count.toLocaleString()} occurrences</span>
+                </div>
+              </div>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Close word details"
+                onClick={closeWordDetails}
+              >
+                <X className="size-4" />
+              </Button>
+            </div>
+
+            <div className="space-y-6 px-6 py-5">
+              <section>
+                <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                  Meaning
+                </h3>
+                {detailsLoading ? (
+                  <p className="text-sm text-muted-foreground">
+                    <Loader2 className="mr-2 inline size-4 animate-spin" />
+                    Looking up...
+                  </p>
+                ) : detailsError ? (
+                  <p className="text-sm text-destructive">{detailsError}</p>
+                ) : wordDetails ? (
+                  (() => {
+                    const translationLines = (wordDetails.translation ?? "")
+                      .split("\n")
+                      .map((line) => line.trim())
+                      .filter(Boolean);
+                    const definitionLines = (wordDetails.definition ?? "")
+                      .split("\n")
+                      .map((line) => line.trim())
+                      .filter(Boolean);
+                    if (
+                      translationLines.length === 0 &&
+                      definitionLines.length === 0
+                    ) {
+                      return (
+                        <p className="text-sm text-muted-foreground">
+                          No dictionary entry found for this word.
+                        </p>
+                      );
+                    }
+                    return (
+                      <div className="space-y-3">
+                        {translationLines.length > 0 && (
+                          <ul className="space-y-1 text-sm leading-relaxed">
+                            {translationLines.map((line, index) => (
+                              <li key={index}>{line}</li>
+                            ))}
+                          </ul>
+                        )}
+                        {definitionLines.length > 0 && (
+                          <details
+                            open
+                            className="group rounded-lg border bg-muted/20 px-3 py-2 text-sm"
+                          >
+                            <summary className="cursor-pointer select-none text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                              English definition
+                            </summary>
+                            <ul className="mt-2 space-y-1 leading-relaxed">
+                              {definitionLines.map((line, index) => (
+                                <li key={index}>{line}</li>
+                              ))}
+                            </ul>
+                          </details>
+                        )}
+                      </div>
+                    );
+                  })()
+                ) : (
+                  <p className="text-sm text-muted-foreground">
+                    No dictionary entry found for this word.
+                  </p>
+                )}
+              </section>
+
+              <section>
+                <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                  Examples from this book
+                </h3>
+                {detailsLoading ? (
+                  <p className="text-sm text-muted-foreground">
+                    <Loader2 className="mr-2 inline size-4 animate-spin" />
+                    Loading examples...
+                  </p>
+                ) : detailsError ? null : wordDetails?.examples &&
+                  wordDetails.examples.length > 0 ? (
+                  <ol className="space-y-3">
+                    {wordDetails.examples.map((example, index) => (
+                      <li
+                        key={index}
+                        className="rounded-lg border bg-card px-3.5 py-2.5 text-sm leading-relaxed"
+                      >
+                        <HighlightedSentence example={example} />
+                      </li>
+                    ))}
+                  </ol>
+                ) : (
+                  <p className="text-sm leading-relaxed text-muted-foreground">
+                    No example sentences saved for this book. Re-import the
+                    book to collect examples from the original text.
+                  </p>
+                )}
+              </section>
+            </div>
+          </aside>
+        </div>
+      )}
     </div>
   );
 }

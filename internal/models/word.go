@@ -20,6 +20,15 @@ type BookWord struct {
 	Status    string  `json:"status"`
 }
 
+// WordDetails is the dictionary entry and original-book examples for a word.
+type WordDetails struct {
+	Lemma       string         `json:"lemma"`
+	Phonetic    string         `json:"phonetic"`
+	Translation string         `json:"translation"`
+	Definition  string         `json:"definition"`
+	Examples    []LemmaExample `json:"examples"`
+}
+
 // PaginatedWords is a page of vocabulary entries.
 type PaginatedWords struct {
 	Items    []BookWord `json:"items"`

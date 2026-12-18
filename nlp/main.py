@@ -9,6 +9,7 @@ _SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 if _SCRIPT_DIR not in sys.path:
     sys.path.insert(0, _SCRIPT_DIR)
 
+from analyzer.dictionary import lookup_word
 from analyzer.processor import analyze_text
 from errors import (
     AnalysisError,
@@ -36,6 +37,12 @@ def handle_request(req) -> dict:
         raise AnalysisError(INVALID_REQUEST, "Request id must be a non-empty string.")
 
     req_type = req.get("type")
+    if req_type == "lookup_word":
+        lemma = req.get("lemma")
+        if not isinstance(lemma, str) or not lemma.strip():
+            raise AnalysisError(INVALID_REQUEST, "lemma must be a non-empty string.")
+        return {"id": req_id, "success": True, "data": lookup_word(lemma)}
+
     if req_type != "analyze_book":
         raise AnalysisError(INVALID_REQUEST, f"Unsupported request type: {req_type!r}")
 

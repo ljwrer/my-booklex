@@ -7,6 +7,7 @@ My BookLex 是一个本地优先的个人桌面应用，用于分析英文书籍
 - 导入 EPUB / TXT 书籍并分析英文词汇（临时处理，不永久保存原文件或提取文本）。
 - 按词元（lemma）汇总出现次数，并标注 CEFR 等级（无法判定时为空）。
 - 查看每本书的词汇列表：按 CEFR 等级、最低出现次数、标记状态筛选，支持分页与排序。
+- 点击单词查看离线词典释义（音标、中英文释义）以及原文中的例句（每词最多 3 句，导入时抽取）。
 - 单词状态分为"认识 / 不认识 / 未标记"，跨书籍全局生效。
 - 批量标记、全选、反选，以及全局"已标记单词"管理页。
 - 将当前筛选结果导出为 CSV。
@@ -40,12 +41,13 @@ My BookLex 是一个本地优先的个人桌面应用，用于分析英文书籍
 - 后端：Go
 - 数据库：SQLite（`modernc.org/sqlite`，纯 Go 实现）
 - NLP：Python、spaCy（`en_core_web_sm`）、cefrpy
+- 离线词典：基于 [ECDICT](https://github.com/skywind3000/ECDICT)（MIT License）裁剪、按首字母分桶压缩，随应用打包（`nlp/data/dictionary`）
 
 ## 架构
 
 - **前端（React + TypeScript）**：书籍库、词汇列表、筛选、标记与导出界面，通过 Wails bindings 调用 Go。
 - **后端（Go）**：应用逻辑、SQLite 访问、文件管理，以及以 JSON Lines 协议通过标准输入输出与本地 Python 子进程通信。
-- **NLP（Python）**：EPUB/TXT 文本提取、分词、词形还原、CEFR 等级查询与词频聚合。Python 不直接访问数据库。
+- **NLP（Python）**：EPUB/TXT 文本提取、分词、词形还原、CEFR 等级查询、词频聚合、例句抽取与离线词典查询。Python 不直接访问数据库。
 
 ```
 .

@@ -14,7 +14,7 @@ import (
 )
 
 // Runner manages the long-running Python NLP subprocess and JSON Lines
-// communication with it. All Analyze calls are serialized.
+// communication with it. All calls are serialized.
 type Runner struct {
 	pythonPath string
 	scriptPath string
@@ -28,15 +28,55 @@ type Runner struct {
 
 // NewRunner creates a Runner that starts pythonPath with scriptPath on demand.
 func NewRunner(pythonPath, scriptPath string) *Runner {
-	return &Runner{
-		pythonPath: pythonPath,
-		scriptPath: scriptPath,
-	}
+	return &Runner{pythonPath: pythonPath, scriptPath: scriptPath}
 }
 
-// Analyze sends the file path to the Python process and returns the validated
-// raw analysis data.
+func (r *Runner) nextID() string {
+	return fmt.Sprintf("booklex-%d", r.seq.Add(1))
+}
+
+// Analyze sends the file path to the Python process and returns the raw
+// analysis data.
 func (r *Runner) Analyze(filePath string) (*AnalyzeData, error) {
+	id := r.nextID()
+	raw, err := r.call(id, AnalyzeRequest{
+		ID:       id,
+		Type:     requestTypeAnalyzeBook,
+		FilePath: filePath,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	var data AnalyzeData
+	if err := json.Unmarshal(raw, &data); err != nil {
+		return nil, fmt.Errorf("decode analysis data: %w", err)
+	}
+	return &data, nil
+}
+
+// LookupWord asks the Python process for the dictionary entry of a word.
+func (r *Runner) LookupWord(lemma string) (*LookupData, error) {
+	id := r.nextID()
+	raw, err := r.call(id, LookupRequest{
+		ID:    id,
+		Type:  requestTypeLookupWord,
+		Lemma: lemma,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	var data LookupData
+	if err := json.Unmarshal(raw, &data); err != nil {
+		return nil, fmt.Errorf("decode lookup data: %w", err)
+	}
+	return &data, nil
+}
+
+// call sends one request line and reads its response, returning the raw data
+// payload for successful responses.
+func (r *Runner) call(reqID string, req any) (json.RawMessage, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -44,14 +84,9 @@ func (r *Runner) Analyze(filePath string) (*AnalyzeData, error) {
 		return nil, err
 	}
 
-	req := AnalyzeRequest{
-		ID:       fmt.Sprintf("booklex-%d", r.seq.Add(1)),
-		Type:     requestTypeAnalyzeBook,
-		FilePath: filePath,
-	}
 	payload, err := json.Marshal(req)
 	if err != nil {
-		return nil, fmt.Errorf("encode analysis request: %w", err)
+		return nil, fmt.Errorf("encode Python request: %w", err)
 	}
 	payload = append(payload, '\n')
 
@@ -69,14 +104,14 @@ func (r *Runner) Analyze(filePath string) (*AnalyzeData, error) {
 		return nil, fmt.Errorf("read response from Python process: %w", err)
 	}
 
-	var resp AnalyzeResponse
+	var resp responseEnvelope
 	if err := json.Unmarshal(line, &resp); err != nil {
 		r.stopLocked()
 		return nil, fmt.Errorf("decode Python response: %w", err)
 	}
-	if resp.ID != req.ID {
+	if resp.ID != reqID {
 		r.stopLocked()
-		return nil, fmt.Errorf("response id mismatch: got %q, want %q", resp.ID, req.ID)
+		return nil, fmt.Errorf("response id mismatch: got %q, want %q", resp.ID, reqID)
 	}
 	if !resp.Success {
 		if resp.Error == nil {
@@ -84,7 +119,7 @@ func (r *Runner) Analyze(filePath string) (*AnalyzeData, error) {
 		}
 		return nil, resp.Error
 	}
-	if resp.Data == nil {
+	if len(resp.Data) == 0 || string(resp.Data) == "null" {
 		r.stopLocked()
 		return nil, errors.New("Python response is missing data")
 	}
@@ -160,7 +195,7 @@ func (r *Runner) ensureStartedLocked() error {
 }
 
 // stopLocked terminates the current process and clears state so the next
-// Analyze call starts a fresh process.
+// call starts a fresh process.
 func (r *Runner) stopLocked() {
 	if r.cmd == nil {
 		return

@@ -34,6 +34,7 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [importing, setImporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Book | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -56,10 +57,16 @@ export default function Dashboard() {
   const handleImport = async () => {
     setImporting(true);
     setError(null);
+    setNotice(null);
     try {
       const result = await AppService.SelectAndAnalyzeBook();
       if (result && !result.cancelled) {
         await loadBooks();
+        if (result.book) {
+          setNotice(
+            `Import complete: “${result.book.title}” — ${result.book.wordCount.toLocaleString()} words, ${result.book.uniqueLemmaCount.toLocaleString()} unique lemmas.`,
+          );
+        }
       }
     } catch (err) {
       setError(errorMessage(err));
@@ -134,6 +141,23 @@ export default function Dashboard() {
             className="mb-4 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
           >
             {error}
+          </div>
+        )}
+
+        {notice && (
+          <div
+            role="status"
+            className="mb-4 flex items-start justify-between gap-3 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-700"
+          >
+            <span>{notice}</span>
+            <button
+              type="button"
+              aria-label="Dismiss notification"
+              onClick={() => setNotice(null)}
+              className="shrink-0 font-medium underline-offset-2 hover:underline"
+            >
+              Dismiss
+            </button>
           </div>
         )}
 

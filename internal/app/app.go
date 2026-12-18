@@ -105,6 +105,16 @@ func (s *AppService) ListBookWords(bookID int64, filters models.WordFilters) (*m
 	return words, nil
 }
 
+// GetWordDetails returns the offline dictionary entry and original-book
+// example sentences for a lemma in the given book.
+func (s *AppService) GetWordDetails(bookID int64, lemma string) (*models.WordDetails, error) {
+	details, err := s.analyzer.GetWordDetails(bookID, lemma)
+	if err != nil {
+		return nil, formatServiceError(err)
+	}
+	return details, nil
+}
+
 func (s *AppService) SetWordStatus(lemma, status string) error {
 	if err := s.known.SetWordStatus(lemma, status); err != nil {
 		return formatServiceError(err)

@@ -4,6 +4,8 @@
 export type {
     Book,
     BookWord,
+    LemmaExample,
     PaginatedWords,
+    WordDetails,
     WordFilters
 } from "./models.js";

@@ -33,5 +33,19 @@ CREATE TABLE IF NOT EXISTS word_status (
     PRIMARY KEY (language, lemma)
 );
 
+CREATE TABLE IF NOT EXISTS book_lemma_examples (
+    book_id INTEGER NOT NULL,
+    lemma TEXT NOT NULL,
+    position INTEGER NOT NULL CHECK (position >= 0),
+    sentence TEXT NOT NULL,
+    match TEXT NOT NULL,
+
+    PRIMARY KEY (book_id, lemma, position),
+
+    FOREIGN KEY (book_id)
+        REFERENCES books(id)
+        ON DELETE CASCADE
+);
+
 CREATE INDEX IF NOT EXISTS idx_book_lemma_stats_count
     ON book_lemma_stats(book_id, count);

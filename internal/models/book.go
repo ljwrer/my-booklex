@@ -9,11 +9,19 @@ type Book struct {
 	CreatedAt        string `json:"createdAt"`
 }
 
+// LemmaExample is a sentence from the original book showing a lemma in use.
+// Match is the original token form that lemmatized to the lemma.
+type LemmaExample struct {
+	Sentence string `json:"sentence"`
+	Match    string `json:"match"`
+}
+
 // LemmaStat is an aggregated vocabulary entry for a book.
 type LemmaStat struct {
-	Lemma     string  `json:"lemma"`
-	CEFRLevel *string `json:"cefrLevel"`
-	Count     int     `json:"count"`
+	Lemma     string         `json:"lemma"`
+	CEFRLevel *string        `json:"cefrLevel"`
+	Count     int            `json:"count"`
+	Examples  []LemmaExample `json:"examples"`
 }
 
 // CreateBookInput is the input for creating a book with its lemma statistics.
