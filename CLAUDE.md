@@ -15,6 +15,7 @@ The application is designed for local use. Book files are processed temporarily 
 - Backend: Go
 - Database: SQLite
 - NLP: Python, spaCy, cefrpy
+- Speech synthesis: Go, sherpa-onnx (CGO), Kokoro-82M INT8 (offline)
 
 ## Architecture
 
@@ -33,6 +34,7 @@ No HTTP server is required for communication between Go and Python.
 ## Core Features
 
 - Import EPUB and TXT books.
+- Pronounce words and example sentences offline with the bundled Kokoro model.
 - Extract and analyze English vocabulary.
 - Group word occurrences by lemma.
 - Assign CEFR levels (A1–C2).
@@ -49,6 +51,7 @@ No HTTP server is required for communication between Go and Python.
 - Do not store individual token records or original word forms beyond the matched surface form inside stored example sentences.
 - Store known-word status globally by language and lemma, not per book.
 - Dictionary definitions are served from the bundled offline dictionary (ECDICT, MIT) via Python; they are not stored in SQLite.
+- TTS model files (`nlp/data/tts/`, Kokoro-82M INT8 + lexicon/text normalization) are static app assets downloaded at build time, not stored in SQLite and not committed to git.
 - Use `NULL` when a CEFR level cannot be determined.
 - Clean up temporary files after processing, including when errors occur.
 - Store application data locally in SQLite.
@@ -61,6 +64,7 @@ No HTTP server is required for communication between Go and Python.
 - Use Python only for NLP-related processing.
 - Use Wails bindings instead of introducing a REST API between the frontend and Go.
 - Use a local Python subprocess for NLP communication; do not introduce FastAPI or an HTTP server unless there is a concrete requirement.
+- Use Go + sherpa-onnx + Kokoro-82M INT8 for offline speech synthesis (words and example sentences); do not call remote TTS/audio services.
 - Use parameterized SQL queries.
 - Validate inputs and handle errors explicitly.
 - Keep frontend, Go, and Python responsibilities clearly separated.

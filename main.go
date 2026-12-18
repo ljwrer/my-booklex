@@ -10,6 +10,7 @@ import (
 	"github.com/ljwrer/my-booklex/internal/database"
 	"github.com/ljwrer/my-booklex/internal/nlp"
 	"github.com/ljwrer/my-booklex/internal/services"
+	"github.com/ljwrer/my-booklex/internal/tts"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -34,7 +35,9 @@ func main() {
 	bookService := services.NewBookService(db)
 	knownWordService := services.NewKnownWordService(db)
 	analyzerService := services.NewAnalyzerService(runner, bookService)
-	appService := booklexapp.NewAppService(bookService, analyzerService, knownWordService)
+	speechSynth := tts.NewSynthesizer(ttsDataDir())
+	defer speechSynth.Close()
+	appService := booklexapp.NewAppService(bookService, analyzerService, knownWordService, speechSynth)
 
 	wailsApp := application.New(application.Options{
 		Name:        "My BookLex",
@@ -117,4 +120,34 @@ func nlpPaths() (pythonPath, scriptPath string) {
 		}
 	}
 	return pythonPath, scriptPath
+}
+
+// ttsDataDir locates the bundled Kokoro TTS model directory. Packaged Windows
+// builds keep it in nlp/data/tts next to the executable; packaged macOS builds
+// keep it in Contents/Resources/nlp/data/tts. Development builds use the
+// project directory's nlp/data/tts.
+func ttsDataDir() string {
+	if dir := os.Getenv("MY_BOOKLEX_TTS_DIR"); dir != "" {
+		return dir
+	}
+
+	baseDir := "."
+	if exe, err := os.Executable(); err == nil {
+		if resolved, err := filepath.EvalSymlinks(exe); err == nil {
+			exe = resolved
+		}
+		baseDir = filepath.Dir(exe)
+	}
+
+	candidates := []string{
+		filepath.Join(baseDir, "nlp", "data", "tts"),
+		filepath.Join(baseDir, "..", "Resources", "nlp", "data", "tts"),
+		filepath.Join("nlp", "data", "tts"),
+	}
+	for _, candidate := range candidates {
+		if _, err := os.Stat(filepath.Join(candidate, "kokoro-int8-en-v0_19", "model.int8.onnx")); err == nil {
+			return candidate
+		}
+	}
+	return candidates[len(candidates)-1]
 }

@@ -39,6 +39,10 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Download offline TTS assets
+        shell: pwsh
+        run: python nlp\tools\download_tts.py
+
       - name: Install wails3
         shell: pwsh
         run: |
@@ -48,7 +52,7 @@ jobs:
 
       - name: Build Windows executable
         shell: pwsh
-        run: wails3 task build GOOS=windows ARCH=amd64
+        run: wails3 task build GOOS=windows ARCH=amd64 CGO_ENABLED=1
 
       - name: Bundle Python runtime and NLP dependencies
         shell: pwsh
@@ -77,9 +81,16 @@ jobs:
           Copy-Item nlp\analyzer, nlp\parsers, nlp\data "$stage\nlp\" -Recurse
           Get-ChildItem "$stage\nlp" -Recurse -Directory -Filter '__pycache__' | Remove-Item -Recurse -Force
 
-          # Copy the app executable and usage notes.
+          # Copy sherpa-onnx runtime DLLs next to the executable.
+          $sherpaDir = (go list -m -f '{{.Dir}}' github.com/k2-fsa/sherpa-onnx-go-windows/v2)
+          $sherpaLib = Join-Path $sherpaDir 'lib\x86_64-pc-windows-gnu'
+          Copy-Item "$sherpaLib\sherpa-onnx-c-api.dll", "$sherpaLib\onnxruntime.dll" $stage
+
+          # Copy the app executable, licenses, and usage notes.
           Copy-Item bin\my-booklex.exe "$stage\my-booklex.exe"
           Copy-Item packaging\README-windows.txt "$stage\README.txt"
+          Copy-Item LICENSE, THIRD_PARTY_NOTICES.md $stage
+          Copy-Item licenses "$stage\licenses" -Recurse
 
       - name: Smoke test bundled NLP runtime
         shell: pwsh
@@ -162,6 +173,9 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Download offline TTS assets
+        run: python nlp/tools/download_tts.py
+
       - name: Install wails3
         run: |
           go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0
@@ -198,6 +212,27 @@ jobs:
             --target "$nlp_dir/python/lib/python3.11/site-packages" \
             --only-binary=:all: -r nlp/requirements.txt
 
+          # Copy sherpa-onnx dylibs next to the executable and make the bundle
+          # resolve them via @executable_path instead of the Go module cache.
+          case "${{ matrix.uname }}" in
+            arm64) sherpa_arch="aarch64-apple-darwin" ;;
+            *) sherpa_arch="x86_64-apple-darwin" ;;
+          esac
+          sherpa_module="$(go list -m -f '{{.Dir}}' github.com/k2-fsa/sherpa-onnx-go-macos/v2)"
+          sherpa_lib="$sherpa_module/lib/$sherpa_arch"
+          cp "$sherpa_lib/libsherpa-onnx-c-api.dylib" "$sherpa_lib/libonnxruntime.dylib" "$app/Contents/MacOS/"
+          chmod 755 "$app/Contents/MacOS/libsherpa-onnx-c-api.dylib" "$app/Contents/MacOS/libonnxruntime.dylib"
+          if otool -l "$app/Contents/MacOS/my-booklex" | grep -q "$sherpa_lib"; then
+            install_name_tool -delete_rpath "$sherpa_lib" "$app/Contents/MacOS/my-booklex"
+          fi
+          if ! otool -l "$app/Contents/MacOS/my-booklex" | grep -q '@executable_path'; then
+            install_name_tool -add_rpath @executable_path "$app/Contents/MacOS/my-booklex"
+          fi
+
+          mkdir -p "$app/Contents/Resources/licenses"
+          cp LICENSE THIRD_PARTY_NOTICES.md "$app/Contents/Resources/licenses/"
+          cp licenses/* "$app/Contents/Resources/licenses/"
+
           # Re-sign ad-hoc after adding the bundled runtime.
           xattr -cr "$app"
           codesign --force --deep --sign - "$app"
@@ -231,6 +266,8 @@ jobs:
           mkdir -p "$stage"
           cp -R "bin/my-booklex.app" "$stage/"
           cp packaging/README-macos.txt "$stage/README.txt"
+          cp LICENSE THIRD_PARTY_NOTICES.md "$stage/"
+          cp -R licenses "$stage/licenses"
           ditto -c -k --sequesterRsrc --keepParent "$stage" "$artifact.zip"
           ls -lh "$artifact.zip"
 

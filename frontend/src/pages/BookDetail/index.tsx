@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "wouter";
 import {
   ArrowLeft,
@@ -9,6 +9,7 @@ import {
   Download,
   FileText,
   Loader2,
+  Volume2,
   X,
 } from "lucide-react";
 import { AppService } from "../../../bindings/github.com/ljwrer/my-booklex/internal/app";
@@ -130,6 +131,14 @@ export default function BookDetail() {
   const [wordDetails, setWordDetails] = useState<WordDetails | null>(null);
   const [detailsLoading, setDetailsLoading] = useState(false);
   const [detailsError, setDetailsError] = useState<string | null>(null);
+  const [speech, setSpeech] = useState<{
+    key: string;
+    loading: boolean;
+  } | null>(null);
+  const [audioError, setAudioError] = useState<string | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const speechRequestRef = useRef(0);
+  const audioCacheRef = useRef<Map<string, string>>(new Map());
 
   const minCount = (() => {
     const parsed = Number.parseInt(minCountInput, 10);
@@ -210,7 +219,77 @@ export default function BookDetail() {
     setSelectedLemmas(new Set());
   }, [selectedLevels, minCount, knownStatus, page]);
 
+  const stopAudioPlayback = () => {
+    speechRequestRef.current += 1;
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current = null;
+    }
+  };
+
+  const stopSpeech = () => {
+    stopAudioPlayback();
+    setSpeech(null);
+  };
+
+  useEffect(() => {
+    return () => {
+      speechRequestRef.current += 1;
+      audioRef.current?.pause();
+      audioRef.current = null;
+    };
+  }, []);
+
+  const playSpeech = async (key: string, text: string) => {
+    if (speech?.key === key) {
+      stopSpeech();
+      return;
+    }
+    stopSpeech();
+    speechRequestRef.current += 1;
+    const requestId = speechRequestRef.current;
+    setAudioError(null);
+    setSpeech({ key, loading: true });
+    try {
+      let audioSrc = audioCacheRef.current.get(text);
+      if (!audioSrc) {
+        const base64 = await AppService.SynthesizeSpeech(text);
+        if (speechRequestRef.current !== requestId) return;
+        if (!base64) throw new Error("Speech synthesis returned no audio.");
+        audioSrc = `data:audio/wav;base64,${base64}`;
+        audioCacheRef.current.set(text, audioSrc);
+      }
+      if (speechRequestRef.current !== requestId) return;
+
+      const audio = new Audio(audioSrc);
+      audioRef.current = audio;
+      audio.onended = () => {
+        if (audioRef.current === audio) {
+          audioRef.current = null;
+          setSpeech(null);
+        }
+      };
+      audio.onerror = () => {
+        if (audioRef.current === audio) {
+          audioRef.current = null;
+          setSpeech(null);
+          setAudioError("Unable to play audio.");
+        }
+      };
+      setSpeech({ key, loading: false });
+      await audio.play();
+    } catch (err) {
+      if (speechRequestRef.current === requestId) {
+        audioRef.current = null;
+        setSpeech(null);
+        setAudioError(errorMessage(err));
+      }
+    }
+  };
+
   const openWordDetails = (word: BookWord) => {
+    stopSpeech();
+    setAudioError(null);
     setSelectedWord(word);
     setWordDetails(null);
     setDetailsError(null);
@@ -218,6 +297,8 @@ export default function BookDetail() {
   };
 
   const closeWordDetails = () => {
+    stopSpeech();
+    setAudioError(null);
     setSelectedWord(null);
     setWordDetails(null);
     setDetailsError(null);
@@ -826,12 +907,35 @@ export default function BookDetail() {
           >
             <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b bg-background px-6 py-4">
               <div className="min-w-0">
-                <h2
-                  id="word-details-title"
-                  className="truncate text-2xl font-semibold tracking-tight"
-                >
-                  {selectedWord.lemma}
-                </h2>
+                <div className="flex items-center gap-1.5">
+                  <h2
+                    id="word-details-title"
+                    className="truncate text-2xl font-semibold tracking-tight"
+                  >
+                    {selectedWord.lemma}
+                  </h2>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={`Pronounce ${selectedWord.lemma}`}
+                    title="Pronounce word"
+                    onClick={() =>
+                      void playSpeech("word", selectedWord.lemma)
+                    }
+                    className="shrink-0"
+                  >
+                    {speech?.key === "word" && speech.loading ? (
+                      <Loader2 className="size-4 animate-spin" />
+                    ) : (
+                      <Volume2
+                        className={
+                          "size-4 " +
+                          (speech?.key === "word" ? "text-primary" : "")
+                        }
+                      />
+                    )}
+                  </Button>
+                </div>
                 <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
                   {wordDetails?.phonetic && (
                     <span className="font-mono">/{wordDetails.phonetic}/</span>
@@ -859,6 +963,15 @@ export default function BookDetail() {
                 <X className="size-4" />
               </Button>
             </div>
+
+            {audioError && (
+              <p
+                role="alert"
+                className="border-b px-6 py-2 text-sm text-destructive"
+              >
+                {audioError}
+              </p>
+            )}
 
             <div className="space-y-6 px-6 py-5">
               <section>
@@ -938,14 +1051,41 @@ export default function BookDetail() {
                 ) : detailsError ? null : wordDetails?.examples &&
                   wordDetails.examples.length > 0 ? (
                   <ol className="space-y-3">
-                    {wordDetails.examples.map((example, index) => (
-                      <li
-                        key={index}
-                        className="rounded-lg border bg-card px-3.5 py-2.5 text-sm leading-relaxed"
-                      >
-                        <HighlightedSentence example={example} />
-                      </li>
-                    ))}
+                    {wordDetails.examples.map((example, index) => {
+                      const key = `example-${index}`;
+                      const active = speech?.key === key;
+                      return (
+                        <li
+                          key={index}
+                          className="flex items-start justify-between gap-2 rounded-lg border bg-card px-3.5 py-2.5 text-sm leading-relaxed"
+                        >
+                          <p className="min-w-0 flex-1">
+                            <HighlightedSentence example={example} />
+                          </p>
+                          <Button
+                            variant="ghost"
+                            size="icon-xs"
+                            aria-label="Pronounce example sentence"
+                            title="Pronounce sentence"
+                            onClick={() =>
+                              void playSpeech(key, example.sentence)
+                            }
+                            className="mt-0.5 shrink-0"
+                          >
+                            {active && speech.loading ? (
+                              <Loader2 className="size-3.5 animate-spin" />
+                            ) : (
+                              <Volume2
+                                className={
+                                  "size-3.5 " +
+                                  (active ? "text-primary" : "")
+                                }
+                              />
+                            )}
+                          </Button>
+                        </li>
+                      );
+                    })}
                   </ol>
                 ) : (
                   <p className="text-sm leading-relaxed text-muted-foreground">

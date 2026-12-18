@@ -17,11 +17,12 @@ Personal, local use only. No accounts, cloud services, or remote backend.
 | Backend | Go |
 | Database | SQLite via `modernc.org/sqlite` (`database/sql`) |
 | NLP | Python, spaCy (`en_core_web_sm`), cefrpy |
+| Speech synthesis | Go, sherpa-onnx (CGO), Kokoro-82M INT8 English model, offline |
 
 ## 3. Components
 
 1. **Frontend** — UI, book library, vocabulary list, filters, known-word controls, and the word-details panel (definition and example sentences). Calls Go through Wails bindings.
-2. **Go backend** — Application logic, SQLite access, file selection, temporary file cleanup, Python process management.
+2. **Go backend** — Application logic, SQLite access, file selection, temporary file cleanup, Python process management, and offline speech synthesis via sherpa-onnx/Kokoro.
 3. **Python NLP process** — Text extraction, tokenization, lemmatization, CEFR lookup, frequency aggregation, example-sentence selection, and offline dictionary lookup. Python never accesses SQLite.
 
 Go communicates with Python through a local subprocess using JSON Lines over stdin/stdout. Python never accesses SQLite. No HTTP server or REST API.
@@ -61,6 +62,14 @@ Go communicates with Python through a local subprocess using JSON Lines over std
 - Stdout carries protocol messages only; diagnostic logs go to stderr.
 - Go validates responses (matching request ID, structure) and handles process errors; Python does not touch SQLite or the network.
 - Python exits cleanly on stdin EOF.
+
+## 6.5 Speech Synthesis
+
+- Go embeds the sherpa-onnx C library through `github.com/k2-fsa/sherpa-onnx-go/v2` (CGO) and runs the bundled Kokoro-82M INT8 English model locally.
+- Model assets live in `nlp/data/tts/` (`kokoro-int8-en-v0_19/model.int8.onnx`, `voices.bin`, `tokens.txt`, `lexicon-en-us.txt`, `english-tn/english_tn.fst`). They are downloaded by `nlp/tools/download_tts.py`, are not stored in git, and are bundled next to the NLP files in packaged builds. `espeak-ng-data` is not used.
+- The engine is initialized lazily on the first synthesis request and reused for the lifetime of the app. Requests are serialized.
+- Frontend calls `SynthesizeSpeech(text)` for a word or an example sentence; Go returns base64-encoded WAV audio, which the frontend plays with `Audio`. Requests are capped at 1000 Unicode characters. Generated audio is not written to disk or SQLite.
+- macOS builds ship `libsherpa-onnx-c-api.dylib` and `libonnxruntime.dylib` next to the executable with an `@executable_path` rpath; Windows builds ship the corresponding DLLs next to `my-booklex.exe`.
 
 ## 7. File Parsing and Safety
 

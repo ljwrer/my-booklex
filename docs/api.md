@@ -142,7 +142,21 @@ Convenience wrappers: mark as `"known"` and clear to `"unmarked"` respectively. 
 
 Returns all globally known English lemmas, ordered by `lemma ASC`. No pagination in MVP.
 
-### 2.3 Error Codes
+### 2.3 Speech
+
+#### SynthesizeSpeech(text)
+
+Synthesizes a word or example sentence locally with the bundled Kokoro-82M INT8 model and returns **base64-encoded WAV audio** (24 kHz mono PCM).
+
+Behavior:
+
+- `text` is trimmed; empty text or text longer than 1000 Unicode characters → `INVALID_INPUT`.
+- The TTS engine is loaded lazily on first call; requests are serialized.
+- Model files missing or engine initialization failed → `TTS_UNAVAILABLE`.
+- Synthesis produced no audio or failed → `TTS_ERROR`.
+- Audio is returned only; nothing is written to SQLite or disk.
+
+### 2.4 Error Codes
 
 - `INVALID_INPUT`
 - `INVALID_LEMMA`
@@ -150,6 +164,8 @@ Returns all globally known English lemmas, ordered by `lemma ASC`. No pagination
 - `FILE_READ_ERROR`
 - `TEXT_EXTRACTION_ERROR`
 - `NLP_PROCESSING_ERROR`
+- `TTS_UNAVAILABLE`
+- `TTS_ERROR`
 - `NOT_FOUND`
 - `DATABASE_ERROR`
 - `INTERNAL_ERROR`

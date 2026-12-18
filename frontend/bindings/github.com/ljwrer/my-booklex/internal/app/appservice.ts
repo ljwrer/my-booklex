@@ -87,6 +87,14 @@ export function SetWordsStatus(lemmas: string[] | null, status: string): $Cancel
     return $Call.ByID(3450508451, lemmas, status);
 }
 
+/**
+ * SynthesizeSpeech synthesizes text (a word or an example sentence) with the
+ * offline Kokoro voice and returns base64-encoded WAV audio.
+ */
+export function SynthesizeSpeech(text: string): $CancellablePromise<string> {
+    return $Call.ByID(1938036838, text);
+}
+
 export function UnmarkWordKnown(lemma: string): $CancellablePromise<void> {
     return $Call.ByID(3442528729, lemma);
 }

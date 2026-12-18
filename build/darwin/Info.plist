@@ -10,11 +10,11 @@
         <key>CFBundleIdentifier</key>
             <string>com.ray.mybooklex</string>
         <key>CFBundleVersion</key>
-            <string>0.0.2</string>
+            <string>0.0.3</string>
         <key>CFBundleGetInfoString</key>
             <string>Analyze English vocabulary in books by CEFR level.</string>
         <key>CFBundleShortVersionString</key>
-            <string>0.0.2</string>
+            <string>0.0.3</string>
         <key>CFBundleIconFile</key>
             <string>icons</string>
         <key>CFBundleIconName</key>

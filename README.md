@@ -8,6 +8,7 @@ My BookLex 是一个本地优先的个人桌面应用，用于分析英文书籍
 - 按词元（lemma）汇总出现次数，并标注 CEFR 等级（无法判定时为空）。
 - 查看每本书的词汇列表：按 CEFR 等级、最低出现次数、标记状态筛选，支持分页与排序。
 - 点击单词查看离线词典释义（音标、中英文释义）以及原文中的例句（每词最多 3 句，导入时抽取）。
+- 离线朗读单词和例句（Go + sherpa-onnx + Kokoro-82M INT8，无需联网）。
 - 单词状态分为"认识 / 不认识 / 未标记"，跨书籍全局生效。
 - 批量标记、全选、反选，以及全局"已标记单词"管理页。
 - 将当前筛选结果导出为 CSV。
@@ -42,12 +43,14 @@ My BookLex 是一个本地优先的个人桌面应用，用于分析英文书籍
 - 数据库：SQLite（`modernc.org/sqlite`，纯 Go 实现）
 - NLP：Python、spaCy（`en_core_web_sm`）、cefrpy
 - 离线词典：基于 [ECDICT](https://github.com/skywind3000/ECDICT)（MIT License）裁剪、按首字母分桶压缩，随应用打包（`nlp/data/dictionary`）
+- 离线语音：sherpa-onnx + Kokoro-82M INT8 英文模型（Apache-2.0），随应用打包；第三方许可见 `THIRD_PARTY_NOTICES.md`
 
 ## 架构
 
 - **前端（React + TypeScript）**：书籍库、词汇列表、筛选、标记与导出界面，通过 Wails bindings 调用 Go。
 - **后端（Go）**：应用逻辑、SQLite 访问、文件管理，以及以 JSON Lines 协议通过标准输入输出与本地 Python 子进程通信。
 - **NLP（Python）**：EPUB/TXT 文本提取、分词、词形还原、CEFR 等级查询、词频聚合、例句抽取与离线词典查询。Python 不直接访问数据库。
+- **语音（Go）**：通过 sherpa-onnx（CGO）调用 Kokoro-82M INT8 模型离线合成单词和例句读音，返回 WAV 由前端播放。
 
 ```
 .
@@ -80,12 +83,17 @@ python3.11 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 cd ..
 
+# 下载离线发音模型资源到 nlp/data/tts（约 140MB，不提交进 git）
+python3 nlp/tools/download_tts.py
+
 # 开发模式（热重载）
 wails3 dev
 
 # 本机构建
 wails3 task build
 ```
+
+> 语音合成通过 CGO 链接 sherpa-onnx，本地构建需要 C 编译器（macOS 使用 Xcode Command Line Tools；Windows 需要 MinGW gcc 并设置 `CGO_ENABLED=1`）。
 
 开发模式下 Go 会依次查找 `MY_BOOKLEX_PYTHON` 环境变量、可执行文件旁内置的 `nlp/python`、以及项目目录下的 `nlp/.venv`，可以通过 `MY_BOOKLEX_PYTHON=/path/to/python` 指定解释器。
 
@@ -99,8 +107,8 @@ wails3 task build
 4. 上传为 workflow artifacts，并在标签构建时自动附加到对应的 GitHub Release。
 
 ```bash
-git tag v0.0.2
-git push origin v0.0.2
+git tag v0.0.3
+git push origin v0.0.3
 ```
 
 ## 文档
@@ -108,3 +116,7 @@ git push origin v0.0.2
 - [docs/architecture.md](docs/architecture.md)：架构与组件职责
 - [docs/database.md](docs/database.md)：SQLite schema 与数据关系
 - [docs/api.md](docs/api.md)：前端到 Go 的绑定契约与 Python 子进程协议
+
+## 许可
+
+本项目基于 [MIT License](LICENSE) 开源；内置词典、语音模型及第三方依赖的许可见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

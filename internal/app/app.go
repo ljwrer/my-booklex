@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"os"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/ljwrer/my-booklex/internal/models"
 	"github.com/ljwrer/my-booklex/internal/services"
+	"github.com/ljwrer/my-booklex/internal/tts"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -23,11 +25,12 @@ type AppService struct {
 	books    *services.BookService
 	analyzer *services.AnalyzerService
 	known    *services.KnownWordService
+	speech   *tts.Synthesizer
 	mu       sync.Mutex
 }
 
-func NewAppService(books *services.BookService, analyzer *services.AnalyzerService, known *services.KnownWordService) *AppService {
-	return &AppService{books: books, analyzer: analyzer, known: known}
+func NewAppService(books *services.BookService, analyzer *services.AnalyzerService, known *services.KnownWordService, speech *tts.Synthesizer) *AppService {
+	return &AppService{books: books, analyzer: analyzer, known: known, speech: speech}
 }
 
 // SelectAndAnalyzeBook opens a file picker, asks for overwrite confirmation
@@ -113,6 +116,26 @@ func (s *AppService) GetWordDetails(bookID int64, lemma string) (*models.WordDet
 		return nil, formatServiceError(err)
 	}
 	return details, nil
+}
+
+// SynthesizeSpeech synthesizes text (a word or an example sentence) with the
+// offline Kokoro voice and returns base64-encoded WAV audio.
+func (s *AppService) SynthesizeSpeech(text string) (string, error) {
+	if s.speech == nil {
+		return "", errors.New("TTS_UNAVAILABLE: speech synthesizer is not configured")
+	}
+	wav, err := s.speech.SynthesizeWAV(text)
+	if err != nil {
+		switch {
+		case errors.Is(err, tts.ErrUnavailable):
+			return "", fmt.Errorf("TTS_UNAVAILABLE: %v", err)
+		case errors.Is(err, tts.ErrInvalidInput):
+			return "", fmt.Errorf("INVALID_INPUT: %v", err)
+		default:
+			return "", fmt.Errorf("TTS_ERROR: %v", err)
+		}
+	}
+	return base64.StdEncoding.EncodeToString(wav), nil
 }
 
 func (s *AppService) SetWordStatus(lemma, status string) error {
