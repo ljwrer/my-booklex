@@ -5,6 +5,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 
 	booklexapp "github.com/ljwrer/my-booklex/internal/app"
 	"github.com/ljwrer/my-booklex/internal/database"
@@ -147,6 +148,20 @@ func ttsDataDir() string {
 	for _, candidate := range candidates {
 		if _, err := os.Stat(filepath.Join(candidate, "kokoro-int8-en-v0_19", "model.int8.onnx")); err == nil {
 			return candidate
+		}
+	}
+	// Local-only builds may ship a tts-path file pointing to the project's
+	// TTS assets instead of copying them into the bundle.
+	for _, pointer := range []string{
+		filepath.Join(baseDir, "..", "Resources", "nlp", "data", "tts-path"),
+		filepath.Join(baseDir, "nlp", "data", "tts-path"),
+	} {
+		if data, err := os.ReadFile(pointer); err == nil {
+			if dir := strings.TrimSpace(string(data)); dir != "" {
+				if _, err := os.Stat(filepath.Join(dir, "kokoro-int8-en-v0_19", "model.int8.onnx")); err == nil {
+					return dir
+				}
+			}
 		}
 	}
 	return candidates[len(candidates)-1]

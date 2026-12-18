@@ -1,7 +1,9 @@
 #!/bin/sh
 # Turns the freshly built bin/my-booklex.app into a local-only bundle for this
 # dev machine: instead of embedding a full Python runtime, it delegates to the
-# project's nlp/.venv. The distributed builds (CI) still embed Python.
+# project's nlp/.venv; instead of copying the TTS model and sherpa-onnx
+# libraries, it links to the project's nlp/data/tts and the Go module cache.
+# The distributed builds (CI) still embed everything.
 set -eu
 
 app="$1"
@@ -12,26 +14,17 @@ rm -rf "$nlp_dir"
 mkdir -p "$nlp_dir/python/bin"
 
 cp "$root/nlp/main.py" "$root/nlp/errors.py" "$nlp_dir/"
-cp -R "$root/nlp/analyzer" "$root/nlp/parsers" "$root/nlp/data" "$nlp_dir/"
+cp -R "$root/nlp/analyzer" "$root/nlp/parsers" "$nlp_dir/"
+mkdir -p "$nlp_dir/data"
+cp -R "$root/nlp/data/dictionary" "$nlp_dir/data/"
 find "$nlp_dir" -type d -name '__pycache__' -exec rm -rf {} +
 
-# sherpa-onnx is linked against dylibs with an @rpath install name. Copy them
-# next to the executable and add @executable_path so the app finds them in the
-# bundle instead of the Go module cache.
-sherpa_module="$(cd "$root" && go list -m -f '{{.Dir}}' github.com/k2-fsa/sherpa-onnx-go-macos/v2)"
-case "$(uname -m)" in
-  arm64) sherpa_arch="aarch64-apple-darwin" ;;
-  *) sherpa_arch="x86_64-apple-darwin" ;;
-esac
-sherpa_lib="$sherpa_module/lib/$sherpa_arch"
-cp "$sherpa_lib/libsherpa-onnx-c-api.dylib" "$sherpa_lib/libonnxruntime.dylib" "$app/Contents/MacOS/"
-chmod 755 "$app/Contents/MacOS/libsherpa-onnx-c-api.dylib" "$app/Contents/MacOS/libonnxruntime.dylib"
-if otool -l "$app/Contents/MacOS/my-booklex" | grep -q "$sherpa_lib"; then
-  install_name_tool -delete_rpath "$sherpa_lib" "$app/Contents/MacOS/my-booklex"
-fi
-if ! otool -l "$app/Contents/MacOS/my-booklex" | grep -q '@executable_path'; then
-  install_name_tool -add_rpath @executable_path "$app/Contents/MacOS/my-booklex"
-fi
+# Point the app at the project's TTS assets instead of copying them. A symlink
+# is rejected by codesign inside an app bundle, so use a path file instead.
+printf '%s\n' "$root/nlp/data/tts" > "$nlp_dir/data/tts-path"
+
+# The binary built by Go already carries an rpath into the Go module cache for
+# the sherpa-onnx dylibs, so no copies are needed in this local bundle.
 
 license_dir="$app/Contents/Resources/licenses"
 mkdir -p "$license_dir"
