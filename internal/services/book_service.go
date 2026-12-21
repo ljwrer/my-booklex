@@ -317,6 +317,68 @@ func (s *BookService) GetWordExamples(bookID int64, lemma string) ([]models.Lemm
 	return examples, nil
 }
 
+// LookupLemmaInBooks returns how often a lemma occurs across all imported
+// books, per-book counts (most frequent first), and up to 3 stored example
+// sentences from the books where the lemma occurs most.
+func (s *BookService) LookupLemmaInBooks(lemma string) (int, []models.LookupBook, []models.LookupExample, error) {
+	rows, err := s.db.Query(
+		`SELECT b.id, b.title, s.count
+		 FROM book_lemma_stats AS s
+		 JOIN books AS b ON b.id = s.book_id
+		 WHERE s.lemma = ?
+		 ORDER BY s.count DESC, b.title ASC`,
+		lemma,
+	)
+	if err != nil {
+		return 0, nil, nil, fmt.Errorf("query lemma books: %w", err)
+	}
+	defer rows.Close()
+
+	books := make([]models.LookupBook, 0)
+	total := 0
+	for rows.Next() {
+		var item models.LookupBook
+		if err := rows.Scan(&item.BookID, &item.Title, &item.Count); err != nil {
+			return 0, nil, nil, fmt.Errorf("scan lemma book: %w", err)
+		}
+		total += item.Count
+		books = append(books, item)
+	}
+	if err := rows.Err(); err != nil {
+		return 0, nil, nil, fmt.Errorf("iterate lemma books: %w", err)
+	}
+
+	exampleRows, err := s.db.Query(
+		`SELECT b.title, e.sentence, e.match
+		 FROM book_lemma_examples AS e
+		 JOIN books AS b ON b.id = e.book_id
+		 JOIN book_lemma_stats AS s
+			ON s.book_id = e.book_id AND s.lemma = e.lemma
+		 WHERE e.lemma = ?
+		 ORDER BY s.count DESC, b.title ASC, e.position ASC
+		 LIMIT 3`,
+		lemma,
+	)
+	if err != nil {
+		return 0, nil, nil, fmt.Errorf("query lemma examples: %w", err)
+	}
+	defer exampleRows.Close()
+
+	examples := make([]models.LookupExample, 0)
+	for exampleRows.Next() {
+		var ex models.LookupExample
+		if err := exampleRows.Scan(&ex.BookTitle, &ex.Sentence, &ex.Match); err != nil {
+			return 0, nil, nil, fmt.Errorf("scan lemma example: %w", err)
+		}
+		examples = append(examples, ex)
+	}
+	if err := exampleRows.Err(); err != nil {
+		return 0, nil, nil, fmt.Errorf("iterate lemma examples: %w", err)
+	}
+
+	return total, books, examples, nil
+}
+
 // HasTitle reports whether a book with the same title (trimmed, case-insensitive)
 // already exists.
 func (s *BookService) HasTitle(title string) (bool, error) {

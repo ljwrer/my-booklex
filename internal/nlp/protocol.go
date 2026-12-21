@@ -6,14 +6,16 @@ import (
 )
 
 const (
-	CodeUnsupportedFormat   = "UNSUPPORTED_FORMAT"
-	CodeFileReadError       = "FILE_READ_ERROR"
-	CodeTextExtractionError = "TEXT_EXTRACTION_ERROR"
-	CodeNLPProcessingError  = "NLP_PROCESSING_ERROR"
-	CodeInvalidRequest      = "INVALID_REQUEST"
-	CodeInternalError       = "INTERNAL_ERROR"
-	requestTypeAnalyzeBook  = "analyze_book"
-	requestTypeLookupWord   = "lookup_word"
+	CodeUnsupportedFormat      = "UNSUPPORTED_FORMAT"
+	CodeFileReadError          = "FILE_READ_ERROR"
+	CodeTextExtractionError    = "TEXT_EXTRACTION_ERROR"
+	CodeNLPProcessingError     = "NLP_PROCESSING_ERROR"
+	CodeInvalidRequest         = "INVALID_REQUEST"
+	CodeNoWordFound            = "NO_WORD_FOUND"
+	CodeInternalError          = "INTERNAL_ERROR"
+	requestTypeAnalyzeBook     = "analyze_book"
+	requestTypeLookupWord      = "lookup_word"
+	requestTypeLookupSelection = "lookup_selection"
 )
 
 // AnalyzeRequest is sent to the Python process as one JSON line.
@@ -28,6 +30,14 @@ type LookupRequest struct {
 	ID    string `json:"id"`
 	Type  string `json:"type"`
 	Lemma string `json:"lemma"`
+}
+
+// LookupSelectionRequest asks the Python process to lemmatize selected text
+// and return the dictionary entry for the resulting lemma.
+type LookupSelectionRequest struct {
+	ID   string `json:"id"`
+	Type string `json:"type"`
+	Text string `json:"text"`
 }
 
 // responseEnvelope is the common shape of every Python response line.
@@ -65,6 +75,15 @@ type LookupData struct {
 	Phonetic    string `json:"phonetic"`
 	Translation string `json:"translation"`
 	Definition  string `json:"definition"`
+}
+
+// SelectionLookupData is the result payload of a successful selection lookup.
+type SelectionLookupData struct {
+	Lemma       string  `json:"lemma"`
+	Phonetic    string  `json:"phonetic"`
+	Translation string  `json:"translation"`
+	Definition  string  `json:"definition"`
+	CEFRLevel   *string `json:"cefr_level"`
 }
 
 // ProtocolError is an error returned by the Python process.

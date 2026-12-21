@@ -158,7 +158,76 @@ Behavior:
 - Synthesis produced no audio or failed → `TTS_ERROR`.
 - Audio is returned only; nothing is written to SQLite or disk.
 
-### 2.4 Error Codes
+### 2.4 Selection Lookup (macOS)
+
+Exposed by the `LookupController` Wails service. Selection capture and the global mouse monitor are macOS-only; on other platforms `GetSettings().supported` is `false`.
+
+#### GetState()
+
+Returns the latest `LookupState` pushed to the floating lookup window, or `null` when no lookup has run yet. The popup calls this on mount to catch up on states emitted before it subscribed.
+
+#### Hide()
+
+Hides the floating lookup window.
+
+#### GetSettings()
+
+```ts
+interface LookupSettings {
+  supported: boolean;
+  enabled: boolean;               // automatic selection lookup toggle
+  accessibilityTrusted: boolean;
+}
+```
+
+#### SetEnabled(enabled)
+
+Turns automatic selection lookup on or off and persists the setting in `app_settings`. Enabling starts the global mouse monitor and, when Accessibility permission is missing, asks macOS to show the permission prompt. Disabling stops the monitor and hides the popup.
+
+#### RequestAccessibilityPermission()
+
+Shows the macOS Accessibility permission prompt (when not yet granted) and returns whether access is granted.
+
+#### OpenAccessibilitySettings()
+
+Opens the macOS System Settings pane for Accessibility privacy permissions.
+
+#### Event: `lookup:state`
+
+Emitted by Go when a selection is detected (automatic lookup) and when the lookup completes. Payload:
+
+```ts
+interface LookupState {
+  kind: "loading" | "result" | "error";
+  selectedText: string;
+  result: LookupResult | null;
+  errorCode: string;
+  message: string;
+}
+
+interface LookupResult {
+  selectedText: string;
+  lemma: string;
+  phonetic: string;
+  translation: string;
+  definition: string;
+  cefrLevel: string | null;
+  status: "known" | "unknown" | "unmarked";
+  totalCount: number;
+  books: LookupBook[];       // { bookId, title, count }, most frequent first
+  examples: LookupExample[]; // up to 3: { bookTitle, sentence, match }
+}
+```
+
+Behavior:
+
+- Automatic lookup is triggered when a mouse drag or double-click selection ends in another application, while the toggle is enabled and Accessibility permission is granted; the selected text is read after a ~150 ms debounce. The Accessibility API is tried first; if it returns nothing, Go falls back to Cmd+C and restores the previous clipboard contents. No keyboard shortcut is involved.
+- `kind = "loading"` is emitted immediately after reading the selected text; `kind = "result"` follows once Python and SQLite queries finish.
+- `kind = "error"`: `errorCode` is one of `NO_WORD_FOUND`, `INVALID_INPUT`, `NLP_PROCESSING_ERROR`, or `INTERNAL_ERROR`.
+- Identical selections triggered within 800 ms are ignored.
+- Selected text is never persisted.
+
+### 2.5 Error Codes
 
 - `INVALID_INPUT`
 - `INVALID_LEMMA`
@@ -166,6 +235,7 @@ Behavior:
 - `FILE_READ_ERROR`
 - `TEXT_EXTRACTION_ERROR`
 - `NLP_PROCESSING_ERROR`
+- `NO_WORD_FOUND`
 - `TTS_UNAVAILABLE`
 - `TTS_ERROR`
 - `NOT_FOUND`
@@ -247,6 +317,34 @@ Success response data:
 - Missing dictionary entries return empty strings; this is not an error per se (only invalid requests are errors).
 - Data source: bundled offline dictionary in `nlp/data/dictionary` derived from ECDICT (MIT License).
 
+#### Lookup selection request
+
+```json
+{
+  "id": "request-003",
+  "type": "lookup_selection",
+  "text": "children's"
+}
+```
+
+Success response data:
+
+```json
+{
+  "lemma": "child",
+  "phonetic": "tʃaild",
+  "translation": "n. 孩子, 产物, 追随者\n[医] 儿童",
+  "definition": "n. a young person of either sex ...",
+  "cefr_level": "A1"
+}
+```
+
+- `text` must be a non-empty string of at most 400 characters; otherwise `INVALID_REQUEST`.
+- Python tokenizes `text` with spaCy, takes the first eligible token, and lemmatizes it with the same rules as book analysis, so the lemma matches imported vocabulary.
+- No eligible English token → `NO_WORD_FOUND`.
+- `cefr_level` is A1–C2 or `null`.
+- Missing dictionary entries return empty strings for `phonetic`/`translation`/`definition`.
+
 ### 3.3 Error Response
 
 ```json
@@ -260,7 +358,7 @@ Success response data:
 }
 ```
 
-Python error codes: `UNSUPPORTED_FORMAT`, `FILE_READ_ERROR`, `TEXT_EXTRACTION_ERROR`, `NLP_PROCESSING_ERROR`, `INVALID_REQUEST`, `INTERNAL_ERROR`.
+Python error codes: `UNSUPPORTED_FORMAT`, `FILE_READ_ERROR`, `TEXT_EXTRACTION_ERROR`, `NLP_PROCESSING_ERROR`, `INVALID_REQUEST`, `NO_WORD_FOUND`, `INTERNAL_ERROR`.
 
 ### 3.4 Communication Rules
 
@@ -274,6 +372,6 @@ Python error codes: `UNSUPPORTED_FORMAT`, `FILE_READ_ERROR`, `TEXT_EXTRACTION_ER
 
 **Frontend:** UI, filters, calls Go bindings. No direct SQLite or Python access.
 
-**Go:** Wails bindings, input validation, file picker, temp file cleanup, duplicate-title prompt/overwrite, Python process management, all SQLite access and transactions, error mapping.
+**Go:** Wails bindings, input validation, file picker, temp file cleanup, duplicate-title prompt/overwrite, Python process management, all SQLite access and transactions, error mapping, macOS selection capture (Accessibility API with Cmd+C fallback + global mouse monitor) and floating popup window management.
 
-**Python:** EPUB/TXT text extraction, spaCy tokenization/lemmatization, lemma normalization, filtering, CEFR lookup by normalized lemma (`null` if missing), aggregation, example-sentence selection, offline dictionary lookup. No SQLite, no HTTP server.
+**Python:** EPUB/TXT text extraction, spaCy tokenization/lemmatization (books and selected text), lemma normalization, filtering, CEFR lookup by normalized lemma (`null` if missing), aggregation, example-sentence selection, offline dictionary lookup. No SQLite, no HTTP server.

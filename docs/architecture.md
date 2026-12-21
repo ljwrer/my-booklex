@@ -21,8 +21,8 @@ Personal, local use only. No accounts, cloud services, or remote backend.
 
 ## 3. Components
 
-1. **Frontend** — UI, book library, vocabulary list, filters, known-word controls, and the word-details panel (definition and example sentences). Calls Go through Wails bindings.
-2. **Go backend** — Application logic, SQLite access, file selection, temporary file cleanup, Python process management, and offline speech synthesis via sherpa-onnx/Kokoro.
+1. **Frontend** — UI, book library, vocabulary list, filters, known-word controls, the word-details panel (definition and example sentences), the settings page, and the floating selection-lookup popup. Calls Go through Wails bindings.
+2. **Go backend** — Application logic, SQLite access, file selection, temporary file cleanup, Python process management, offline speech synthesis via sherpa-onnx/Kokoro, and macOS selection capture / global mouse monitoring.
 3. **Python NLP process** — Text extraction, tokenization, lemmatization, CEFR lookup, frequency aggregation, example-sentence selection, and offline dictionary lookup. Python never accesses SQLite.
 
 Go communicates with Python through a local subprocess using JSON Lines over stdin/stdout. Python never accesses SQLite. No HTTP server or REST API.
@@ -57,7 +57,7 @@ Go communicates with Python through a local subprocess using JSON Lines over std
 ## 6. Python Process
 
 - Long-running local subprocess, started and shut down by Go.
-- Supports `analyze_book` (EPUB/TXT analysis with examples) and `lookup_word` (offline dictionary lookup) requests.
+- Supports `analyze_book` (EPUB/TXT analysis with examples), `lookup_word` (offline dictionary lookup), and `lookup_selection` (lemmatize selected text and look up the resulting lemma, including CEFR) requests.
 - One JSON request per line on stdin; one JSON response per line on stdout.
 - Stdout carries protocol messages only; diagnostic logs go to stderr.
 - Go validates responses (matching request ID, structure) and handles process errors; Python does not touch SQLite or the network.
@@ -70,6 +70,16 @@ Go communicates with Python through a local subprocess using JSON Lines over std
 - The engine is initialized lazily on the first synthesis request and reused for the lifetime of the app. Requests are serialized.
 - Frontend calls `SynthesizeSpeech(text)` for a word or an example sentence; Go returns base64-encoded WAV audio, which the frontend plays with `Audio`. Requests are capped at 1000 Unicode characters. Generated audio is not written to disk or SQLite.
 - macOS builds ship `libsherpa-onnx-c-api.dylib` and `libonnxruntime.dylib` next to the executable with an `@executable_path` rpath; Windows builds ship the corresponding DLLs next to `my-booklex.exe`.
+
+## 6.6 Selection Lookup (macOS)
+
+- Selection lookup is opt-in and macOS-only. The Settings page has an automatic lookup toggle persisted in SQLite (`app_settings`); on other platforms the feature is reported as unsupported and the toggle is unavailable.
+- When enabled, Go installs global mouse down/up monitors (`NSEvent addGlobalMonitorForEventsMatchingMask`) that ignore events while My BookLex itself is frontmost. Only drags (more than ~3 pt between press and release) and double-clicks trigger a lookup; plain single clicks are ignored. After a short debounce (~150 ms) Go reads the selected text of the frontmost application through the macOS Accessibility API (`kAXSelectedTextAttribute`). When the app does not expose its selection through Accessibility (for example Apple Books), Go falls back to synthesizing Cmd+C, reading the general pasteboard, and restoring the previous clipboard contents. No keyboard shortcut is required; selections made with the mouse (drag, double-click) trigger the lookup.
+- Reading the selection requires Accessibility permission. When permission is not granted, no lookup happens; enabling the toggle asks macOS to show the permission prompt, and the Settings page shows permission status with buttons to request permission or open System Settings.
+- Go sends the selected text (trimmed, capped at 400 characters) to Python as `lookup_selection`. Python tokenizes it with spaCy, takes the lemma of the first eligible token, looks up the bundled offline dictionary and CEFR level, and returns the entry. No English word found returns `NO_WORD_FOUND`.
+- Go enriches the result with the global known-word status and with occurrences and up to 3 stored example sentences from imported books (SQLite). Words that never appeared in an imported book still resolve from the dictionary.
+- The result is pushed as a `lookup:state` event to a hidden, always-on-top Wails window at route `/#/lookup`, which is positioned near the cursor and shown/focused. The popup supports pronunciation (existing TTS binding), marking known/unknown, and closes on Esc, the close button, or when it loses focus. Identical selections triggered within 800 ms are ignored to avoid duplicate popups.
+- Selected text is processed transiently and is never stored in SQLite or on disk. Closing the main window still quits the application even though the hidden lookup window exists.
 
 ## 7. File Parsing and Safety
 
@@ -87,7 +97,7 @@ Store only:
 - A bounded set of example sentences per book/lemma (at most 3 short sentences, each with the matched surface form for highlighting).
 - Globally known English lemmas.
 
-Do not store original files, full extracted text, individual token records, vocabulary beyond the bounded example sentences, or intermediate NLP results. Books imported before example sentences were introduced have no stored examples until they are re-imported.
+Do not store original files, full extracted text, individual token records, vocabulary beyond the bounded example sentences, intermediate NLP results, or text selected for 划词查词. Books imported before example sentences were introduced have no stored examples until they are re-imported.
 
 Word status is global with three states: `known` (认识), `unknown` (不认识), and `unmarked` (未标记, the default). Changing a word's status affects all books. Deleting a book never modifies `word_status`. Marking is allowed for lemmas that never appeared in any book.
 

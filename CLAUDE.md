@@ -16,6 +16,7 @@ The application is designed for local use. Book files are processed temporarily 
 - Database: SQLite
 - NLP: Python, spaCy, cefrpy
 - Speech synthesis: Go, sherpa-onnx (CGO), Kokoro-82M INT8 (offline)
+- Selection lookup (macOS): Go global mouse monitor + Accessibility API (CGO), floating Wails popup window
 
 ## Architecture
 
@@ -35,6 +36,7 @@ No HTTP server is required for communication between Go and Python.
 
 - Import EPUB and TXT books.
 - Pronounce words and example sentences offline with the bundled Kokoro model.
+- macOS selection lookup: enable it in Settings, then selecting a word in any app automatically shows a floating popup with its lemma, definition, CEFR level, occurrences/examples in imported books, pronunciation, and known/unknown controls.
 - Extract and analyze English vocabulary.
 - Group word occurrences by lemma.
 - Assign CEFR levels (A1–C2).
@@ -53,6 +55,7 @@ No HTTP server is required for communication between Go and Python.
 - Dictionary definitions are served from the bundled offline dictionary (ECDICT, MIT) via Python; they are not stored in SQLite.
 - TTS model files (`nlp/data/tts/`, Kokoro-82M INT8 + lexicon/text normalization) are static app assets downloaded at build time, not stored in SQLite and not committed to git.
 - Use `NULL` when a CEFR level cannot be determined.
+- Text selected for 划词查词 is processed transiently and never stored.
 - Clean up temporary files after processing, including when errors occur.
 - Store application data locally in SQLite.
 

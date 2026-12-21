@@ -55,6 +55,24 @@ def iter_text_chunks(text: str, max_chars: int = CHUNK_MAX_CHARS):
         yield "\n".join(buf)
 
 
+def lemmatize_selection(text: str) -> str:
+    """Return the normalized lemma of the first eligible token in text.
+
+    Used for selection lookup: the selected text may contain punctuation,
+    capitalization, or surrounding words; the first English token is the word
+    to look up. Returns an empty string when no eligible token is found.
+    """
+    nlp = _get_nlp()
+    doc = nlp(text)
+    for token in doc:
+        if not is_eligible_token(token):
+            continue
+        lemma = lemma_for_token(token)
+        if lemma:
+            return lemma
+    return ""
+
+
 def analyze_text(text: str) -> dict:
     """Run the NLP pipeline on extracted text and return the analysis result.
 

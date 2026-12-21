@@ -13,6 +13,7 @@ import (
 	"github.com/ljwrer/my-booklex/internal/services"
 	"github.com/ljwrer/my-booklex/internal/tts"
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
 //go:embed all:frontend/dist
@@ -36,15 +37,19 @@ func main() {
 	bookService := services.NewBookService(db)
 	knownWordService := services.NewKnownWordService(db)
 	analyzerService := services.NewAnalyzerService(runner, bookService)
+	lookupService := services.NewLookupService(runner, bookService, knownWordService)
+	settingsService := services.NewSettingsService(db)
 	speechSynth := tts.NewSynthesizer(ttsDataDir())
 	defer speechSynth.Close()
 	appService := booklexapp.NewAppService(bookService, analyzerService, knownWordService, speechSynth)
+	lookupController := booklexapp.NewLookupController(lookupService, settingsService)
 
 	wailsApp := application.New(application.Options{
 		Name:        "My BookLex",
 		Description: "Analyze English vocabulary in books by CEFR level.",
 		Services: []application.Service{
 			application.NewService(appService),
+			application.NewService(lookupController),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
@@ -54,12 +59,39 @@ func main() {
 		},
 	})
 
-	wailsApp.Window.NewWithOptions(application.WebviewWindowOptions{
+	mainWindow := wailsApp.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:            "My BookLex",
 		Width:            1200,
 		Height:           800,
 		BackgroundColour: application.NewRGB(6, 7, 15),
 		URL:              "/",
+	})
+	// The hidden lookup window keeps the app alive after the main window is
+	// closed, so explicitly quit when the main window closes.
+	mainWindow.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
+		e.Cancel()
+		go wailsApp.Quit()
+	})
+
+	// Floating selection-lookup popup, hidden until the global shortcut fires.
+	lookupWindow := wailsApp.Window.NewWithOptions(application.WebviewWindowOptions{
+		Name:             booklexapp.LookupWindowName,
+		Title:            "My BookLex",
+		Width:            booklexapp.LookupWindowWidth,
+		Height:           booklexapp.LookupWindowHeight,
+		AlwaysOnTop:      true,
+		DisableResize:    true,
+		Hidden:           true,
+		URL:              "/#/lookup",
+		BackgroundColour: application.NewRGB(6, 7, 15),
+	})
+	lookupWindow.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
+		e.Cancel()
+		lookupWindow.Hide()
+	})
+
+	wailsApp.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+		lookupController.Init()
 	})
 
 	if err := wailsApp.Run(); err != nil {

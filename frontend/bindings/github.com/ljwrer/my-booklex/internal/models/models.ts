@@ -33,6 +33,62 @@ export interface LemmaExample {
 }
 
 /**
+ * LookupBook is a book in which a looked-up lemma appears.
+ */
+export interface LookupBook {
+    "bookId": number;
+    "title": string;
+    "count": number;
+}
+
+/**
+ * LookupExample is an example sentence from an imported book for a looked-up lemma.
+ */
+export interface LookupExample {
+    "bookTitle": string;
+    "sentence": string;
+    "match": string;
+}
+
+/**
+ * LookupResult is the complete result of a selection lookup: dictionary entry,
+ * global known status, and context from imported books.
+ */
+export interface LookupResult {
+    "selectedText": string;
+    "lemma": string;
+    "phonetic": string;
+    "translation": string;
+    "definition": string;
+    "cefrLevel": string | null;
+    "status": string;
+    "totalCount": number;
+    "books": LookupBook[] | null;
+    "examples": LookupExample[] | null;
+}
+
+/**
+ * LookupSettings describes the selection lookup feature for the settings page.
+ */
+export interface LookupSettings {
+    "supported": boolean;
+    "enabled": boolean;
+    "accessibilityTrusted": boolean;
+}
+
+/**
+ * LookupState is pushed to the floating lookup window. Kind is one of
+ * "loading", "result", or "error".
+ */
+export interface LookupState {
+    "kind": string;
+    "selectedText": string;
+    "result": LookupResult | null;
+    "errorCode": string;
+    "message": string;
+}
+
+/**
  * PaginatedWords is a page of vocabulary entries.
  */
 export interface PaginatedWords {

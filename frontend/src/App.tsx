@@ -4,6 +4,7 @@ import Dashboard from "./pages/Dashboard";
 import BookDetail from "./pages/BookDetail";
 import Settings from "./pages/Settings";
 import KnownWords from "./pages/KnownWords";
+import LookupPopup from "./pages/LookupPopup";
 
 function NotFound() {
   return (
@@ -24,6 +25,7 @@ function App() {
         <Route path="/books/:id" component={BookDetail} />
         <Route path="/known-words" component={KnownWords} />
         <Route path="/settings" component={Settings} />
+        <Route path="/lookup" component={LookupPopup} />
         <Route component={NotFound} />
       </Switch>
     </Router>

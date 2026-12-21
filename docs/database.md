@@ -12,6 +12,7 @@ Managed exclusively by the Go backend through `database/sql` using the pure Go d
 - `book_lemma_stats`
 - `book_lemma_examples`
 - `word_status`
+- `app_settings`
 
 No separate global `lemmas` table.
 
@@ -69,6 +70,11 @@ CREATE TABLE IF NOT EXISTS word_status (
 
 CREATE INDEX IF NOT EXISTS idx_book_lemma_stats_count
     ON book_lemma_stats(book_id, count);
+
+CREATE TABLE IF NOT EXISTS app_settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 ```
 
 Notes:
@@ -80,6 +86,7 @@ Notes:
 - The `word_status.language` column is kept with default `en`; the app currently supports English only.
 - `word_status.status` is `known` (认识) or `unknown` (不认识). A lemma with no row is `unmarked` (未标记), which is the default state.
 - On startup, legacy `known_words` rows (if present) are migrated into `word_status` with status `known` and the old table is dropped.
+- `app_settings` stores simple key/value preferences. Currently it holds `lookup_auto_enabled` (`"1"` or `"0"`, default off when absent) for the macOS automatic selection-lookup toggle. It never stores selected text.
 
 ## 4. SQLite Connection Setup
 

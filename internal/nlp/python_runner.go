@@ -74,6 +74,26 @@ func (r *Runner) LookupWord(lemma string) (*LookupData, error) {
 	return &data, nil
 }
 
+// LookupSelection asks the Python process to lemmatize selected text and look
+// up the resulting lemma in the dictionary.
+func (r *Runner) LookupSelection(text string) (*SelectionLookupData, error) {
+	id := r.nextID()
+	raw, err := r.call(id, LookupSelectionRequest{
+		ID:   id,
+		Type: requestTypeLookupSelection,
+		Text: text,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	var data SelectionLookupData
+	if err := json.Unmarshal(raw, &data); err != nil {
+		return nil, fmt.Errorf("decode selection lookup data: %w", err)
+	}
+	return &data, nil
+}
+
 // call sends one request line and reads its response, returning the raw data
 // payload for successful responses.
 func (r *Runner) call(reqID string, req any) (json.RawMessage, error) {

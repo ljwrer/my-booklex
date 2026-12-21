@@ -49,3 +49,8 @@ CREATE TABLE IF NOT EXISTS book_lemma_examples (
 
 CREATE INDEX IF NOT EXISTS idx_book_lemma_stats_count
     ON book_lemma_stats(book_id, count);
+
+CREATE TABLE IF NOT EXISTS app_settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);

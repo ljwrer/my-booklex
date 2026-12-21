@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "wouter";
 import {
   ArrowLeft,
@@ -17,23 +17,19 @@ import { AppService } from "../../../bindings/github.com/ljwrer/my-booklex/inter
 import type {
   Book,
   BookWord,
-  LemmaExample,
   PaginatedWords,
   WordDetails,
   WordFilters,
 } from "../../../bindings/github.com/ljwrer/my-booklex/internal/models";
 import { Button } from "@/components/ui/button";
+import {
+  CefrBadge,
+  HighlightedSentence,
+  MeaningContent,
+} from "@/components/word";
+import { useSpeech } from "@/lib/useSpeech";
 
 const CEFR_LEVELS = ["A1", "A2", "B1", "B2", "C1", "C2"] as const;
-
-const CEFR_BADGE: Record<string, string> = {
-  A1: "bg-emerald-100 text-emerald-800",
-  A2: "bg-teal-100 text-teal-800",
-  B1: "bg-sky-100 text-sky-800",
-  B2: "bg-indigo-100 text-indigo-800",
-  C1: "bg-purple-100 text-purple-800",
-  C2: "bg-rose-100 text-rose-800",
-};
 
 type WordStatus = "known" | "unknown" | "unmarked";
 type KnownStatus = "all" | WordStatus;
@@ -69,43 +65,6 @@ function errorMessage(err: unknown): string {
   return "Something went wrong.";
 }
 
-function findWordMatchIndex(sentence: string, match: string): number {
-  const haystack = sentence.toLowerCase();
-  const needle = match.toLowerCase();
-  if (!needle) return -1;
-  const isWordChar = (ch: string) => /[a-z0-9]/.test(ch);
-  let from = 0;
-  while (true) {
-    const index = haystack.indexOf(needle, from);
-    if (index < 0) return -1;
-    const before = index > 0 ? haystack[index - 1] : "";
-    const after =
-      index + needle.length < haystack.length
-        ? haystack[index + needle.length]
-        : "";
-    const startsClean = !isWordChar(needle[0]) || !isWordChar(before);
-    const endsClean =
-      !isWordChar(needle[needle.length - 1]) || !isWordChar(after);
-    if (startsClean && endsClean) return index;
-    from = index + 1;
-  }
-}
-
-function HighlightedSentence({ example }: { example: LemmaExample }) {
-  const { sentence, match } = example;
-  const index = findWordMatchIndex(sentence, match);
-  if (index < 0) return <>{sentence}</>;
-  return (
-    <>
-      {sentence.slice(0, index)}
-      <mark className="rounded bg-amber-200 px-0.5 text-foreground">
-        {sentence.slice(index, index + match.length)}
-      </mark>
-      {sentence.slice(index + match.length)}
-    </>
-  );
-}
-
 export default function BookDetail() {
   const params = useParams<{ id: string }>();
   const bookId = Number(params.id);
@@ -134,14 +93,8 @@ export default function BookDetail() {
   const [wordDetails, setWordDetails] = useState<WordDetails | null>(null);
   const [detailsLoading, setDetailsLoading] = useState(false);
   const [detailsError, setDetailsError] = useState<string | null>(null);
-  const [speech, setSpeech] = useState<{
-    key: string;
-    loading: boolean;
-  } | null>(null);
-  const [audioError, setAudioError] = useState<string | null>(null);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const speechRequestRef = useRef(0);
-  const audioCacheRef = useRef<Map<string, string>>(new Map());
+  const { speech, audioError, setAudioError, playSpeech, stopSpeech } =
+    useSpeech();
 
   const minCount = (() => {
     const parsed = Number.parseInt(minCountInput, 10);
@@ -230,74 +183,6 @@ export default function BookDetail() {
   useEffect(() => {
     setSelectedLemmas(new Set());
   }, [selectedLevels, minCount, knownStatus, searchQuery, page]);
-
-  const stopAudioPlayback = () => {
-    speechRequestRef.current += 1;
-    if (audioRef.current) {
-      audioRef.current.pause();
-      audioRef.current = null;
-    }
-  };
-
-  const stopSpeech = () => {
-    stopAudioPlayback();
-    setSpeech(null);
-  };
-
-  useEffect(() => {
-    return () => {
-      speechRequestRef.current += 1;
-      audioRef.current?.pause();
-      audioRef.current = null;
-    };
-  }, []);
-
-  const playSpeech = async (key: string, text: string) => {
-    if (speech?.key === key) {
-      stopSpeech();
-      return;
-    }
-    stopSpeech();
-    speechRequestRef.current += 1;
-    const requestId = speechRequestRef.current;
-    setAudioError(null);
-    setSpeech({ key, loading: true });
-    try {
-      let audioSrc = audioCacheRef.current.get(text);
-      if (!audioSrc) {
-        const base64 = await AppService.SynthesizeSpeech(text);
-        if (speechRequestRef.current !== requestId) return;
-        if (!base64) throw new Error("Speech synthesis returned no audio.");
-        audioSrc = `data:audio/wav;base64,${base64}`;
-        audioCacheRef.current.set(text, audioSrc);
-      }
-      if (speechRequestRef.current !== requestId) return;
-
-      const audio = new Audio(audioSrc);
-      audioRef.current = audio;
-      audio.onended = () => {
-        if (audioRef.current === audio) {
-          audioRef.current = null;
-          setSpeech(null);
-        }
-      };
-      audio.onerror = () => {
-        if (audioRef.current === audio) {
-          audioRef.current = null;
-          setSpeech(null);
-          setAudioError("Unable to play audio.");
-        }
-      };
-      setSpeech({ key, loading: false });
-      await audio.play();
-    } catch (err) {
-      if (speechRequestRef.current === requestId) {
-        audioRef.current = null;
-        setSpeech(null);
-        setAudioError(errorMessage(err));
-      }
-    }
-  };
 
   const openWordDetails = (word: BookWord) => {
     stopSpeech();
@@ -823,14 +708,7 @@ export default function BookDetail() {
                       </td>
                       <td className="px-5 py-2.5">
                         {word.cefrLevel ? (
-                          <span
-                            className={
-                              "inline-flex rounded-md px-2 py-0.5 text-xs font-medium " +
-                              (CEFR_BADGE[word.cefrLevel] ?? "bg-muted text-muted-foreground")
-                            }
-                          >
-                            {word.cefrLevel}
-                          </span>
+                          <CefrBadge level={word.cefrLevel} />
                         ) : (
                           <span className="text-muted-foreground">—</span>
                         )}
@@ -981,17 +859,7 @@ export default function BookDetail() {
                   {wordDetails?.phonetic && (
                     <span className="font-mono">/{wordDetails.phonetic}/</span>
                   )}
-                  {selectedWord.cefrLevel ? (
-                    <span
-                      className={
-                        "inline-flex rounded-md px-2 py-0.5 text-xs font-medium " +
-                        (CEFR_BADGE[selectedWord.cefrLevel] ??
-                          "bg-muted text-muted-foreground")
-                      }
-                    >
-                      {selectedWord.cefrLevel}
-                    </span>
-                  ) : null}
+                  <CefrBadge level={selectedWord.cefrLevel} />
                   <span>{selectedWord.count.toLocaleString()} occurrences</span>
                 </div>
               </div>
@@ -1027,52 +895,10 @@ export default function BookDetail() {
                 ) : detailsError ? (
                   <p className="text-sm text-destructive">{detailsError}</p>
                 ) : wordDetails ? (
-                  (() => {
-                    const translationLines = (wordDetails.translation ?? "")
-                      .split("\n")
-                      .map((line) => line.trim())
-                      .filter(Boolean);
-                    const definitionLines = (wordDetails.definition ?? "")
-                      .split("\n")
-                      .map((line) => line.trim())
-                      .filter(Boolean);
-                    if (
-                      translationLines.length === 0 &&
-                      definitionLines.length === 0
-                    ) {
-                      return (
-                        <p className="text-sm text-muted-foreground">
-                          No dictionary entry found for this word.
-                        </p>
-                      );
-                    }
-                    return (
-                      <div className="space-y-3">
-                        {translationLines.length > 0 && (
-                          <ul className="space-y-1 text-sm leading-relaxed">
-                            {translationLines.map((line, index) => (
-                              <li key={index}>{line}</li>
-                            ))}
-                          </ul>
-                        )}
-                        {definitionLines.length > 0 && (
-                          <details
-                            open
-                            className="group rounded-lg border bg-muted/20 px-3 py-2 text-sm"
-                          >
-                            <summary className="cursor-pointer select-none text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                              English definition
-                            </summary>
-                            <ul className="mt-2 space-y-1 leading-relaxed">
-                              {definitionLines.map((line, index) => (
-                                <li key={index}>{line}</li>
-                              ))}
-                            </ul>
-                          </details>
-                        )}
-                      </div>
-                    );
-                  })()
+                  <MeaningContent
+                    translation={wordDetails.translation}
+                    definition={wordDetails.definition}
+                  />
                 ) : (
                   <p className="text-sm text-muted-foreground">
                     No dictionary entry found for this word.

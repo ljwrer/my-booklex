@@ -5,6 +5,11 @@ export type {
     Book,
     BookWord,
     LemmaExample,
+    LookupBook,
+    LookupExample,
+    LookupResult,
+    LookupSettings,
+    LookupState,
     PaginatedWords,
     WordDetails,
     WordFilters

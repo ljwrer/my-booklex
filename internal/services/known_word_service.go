@@ -56,6 +56,28 @@ func normalizeLemmas(lemmas []string) ([]string, error) {
 	return normalized, nil
 }
 
+// GetWordStatus returns a lemma's global status: "known", "unknown", or
+// "unmarked" when no status has been recorded.
+func (s *KnownWordService) GetWordStatus(lemma string) (string, error) {
+	normalizedLemma, err := normalizeLemmaInput(lemma)
+	if err != nil {
+		return "", err
+	}
+
+	var status string
+	err = s.db.QueryRow(
+		`SELECT status FROM word_status WHERE language = 'en' AND lemma = ?`,
+		normalizedLemma,
+	).Scan(&status)
+	if errors.Is(err, sql.ErrNoRows) {
+		return WordStatusUnmarked, nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("get word status: %w", err)
+	}
+	return status, nil
+}
+
 // SetWordStatus sets a lemma's global status: "known", "unknown", or "unmarked".
 func (s *KnownWordService) SetWordStatus(lemma, status string) error {
 	normalizedLemma, err := normalizeLemmaInput(lemma)

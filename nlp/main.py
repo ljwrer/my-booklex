@@ -9,15 +9,19 @@ _SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 if _SCRIPT_DIR not in sys.path:
     sys.path.insert(0, _SCRIPT_DIR)
 
+from analyzer.cefr_lookup import lookup_cefr
 from analyzer.dictionary import lookup_word
-from analyzer.processor import analyze_text
+from analyzer.processor import analyze_text, lemmatize_selection
 from errors import (
     AnalysisError,
     INTERNAL_ERROR,
     INVALID_REQUEST,
     NLP_PROCESSING_ERROR,
+    NO_WORD_FOUND,
 )
 from parsers import extract_text
+
+MAX_SELECTION_CHARS = 400
 
 
 def _error_response(req_id, code: str, message: str) -> dict:
@@ -42,6 +46,28 @@ def handle_request(req) -> dict:
         if not isinstance(lemma, str) or not lemma.strip():
             raise AnalysisError(INVALID_REQUEST, "lemma must be a non-empty string.")
         return {"id": req_id, "success": True, "data": lookup_word(lemma)}
+
+    if req_type == "lookup_selection":
+        text = req.get("text")
+        if not isinstance(text, str) or not text.strip():
+            raise AnalysisError(INVALID_REQUEST, "text must be a non-empty string.")
+        if len(text) > MAX_SELECTION_CHARS:
+            raise AnalysisError(
+                INVALID_REQUEST,
+                f"text must be at most {MAX_SELECTION_CHARS} characters.",
+            )
+        try:
+            lemma = lemmatize_selection(text)
+        except Exception as exc:
+            logging.exception("Selection lemmatization failed")
+            raise AnalysisError(
+                NLP_PROCESSING_ERROR, f"Selection lemmatization failed: {exc}"
+            ) from exc
+        if not lemma:
+            raise AnalysisError(NO_WORD_FOUND, "No English word found in the selected text.")
+        data = lookup_word(lemma)
+        data["cefr_level"] = lookup_cefr(data["lemma"])
+        return {"id": req_id, "success": True, "data": data}
 
     if req_type != "analyze_book":
         raise AnalysisError(INVALID_REQUEST, f"Unsupported request type: {req_type!r}")
