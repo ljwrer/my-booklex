@@ -1,10 +1,10 @@
 {
 	"fixed": {
-		"file_version": "0.0.4"
+		"file_version": "0.0.5"
 	},
 	"info": {
 		"0409": {
-			"ProductVersion": "0.0.4",
+			"ProductVersion": "0.0.5",
 			"CompanyName": "My Company",
 			"FileDescription": "A my-booklex application",
 			"LegalCopyright": "© 2026, My Company",

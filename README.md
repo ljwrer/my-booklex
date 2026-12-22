@@ -119,8 +119,8 @@ wails3 task build
 4. 上传为 workflow artifacts，并在标签构建时自动附加到对应的 GitHub Release。
 
 ```bash
-git tag v0.0.4
-git push origin v0.0.4
+git tag v0.0.5
+git push origin v0.0.5
 ```
 
 ## 文档
