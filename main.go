@@ -81,6 +81,7 @@ func main() {
 		Height:           booklexapp.LookupWindowHeight,
 		AlwaysOnTop:      true,
 		DisableResize:    true,
+		HideOnFocusLost:  true,
 		Hidden:           true,
 		URL:              "/#/lookup",
 		BackgroundColour: application.NewRGB(6, 7, 15),
@@ -91,7 +92,7 @@ func main() {
 	})
 
 	wailsApp.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
-		lookupController.Init()
+		lookupController.RegisterShortcut()
 	})
 
 	if err := wailsApp.Run(); err != nil {

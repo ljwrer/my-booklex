@@ -160,7 +160,7 @@ Behavior:
 
 ### 2.4 Selection Lookup (macOS)
 
-Exposed by the `LookupController` Wails service. Selection capture and the global mouse monitor are macOS-only; on other platforms `GetSettings().supported` is `false`.
+Exposed by the `LookupController` Wails service. Selection capture and the global shortcut are macOS-only; on other platforms `GetSettings().supported` is `false`.
 
 #### GetState()
 
@@ -175,14 +175,17 @@ Hides the floating lookup window.
 ```ts
 interface LookupSettings {
   supported: boolean;
-  enabled: boolean;               // automatic selection lookup toggle
+  shortcut: string;          // e.g. "Option+A"
+  shortcutLabel: string;     // e.g. "⌥A"
+  shortcutRegistered: boolean;
+  shortcutError: string;     // OS registration error, empty when registered
   accessibilityTrusted: boolean;
 }
 ```
 
-#### SetEnabled(enabled)
+#### SetShortcut(accelerator)
 
-Turns automatic selection lookup on or off and persists the setting in `app_settings`. Enabling starts the global mouse monitor and, when Accessibility permission is missing, asks macOS to show the permission prompt. Disabling stops the monitor and hides the popup.
+Validates and normalizes a shortcut accelerator (e.g. `"Option+A"`), re-registers it with macOS, and persists it in `app_settings` (`lookup_shortcut`). Allowed keys are letters, digits, and F1–F12; at least one of Cmd, Option, or Ctrl is required. If the new shortcut cannot be registered (for example it is already owned by another app), the previous shortcut stays active and `SHORTCUT_UNAVAILABLE` is returned. Invalid input returns `INVALID_INPUT`.
 
 #### RequestAccessibilityPermission()
 
@@ -194,11 +197,11 @@ Opens the macOS System Settings pane for Accessibility privacy permissions.
 
 #### Event: `lookup:state`
 
-Emitted by Go when a selection is detected (automatic lookup) and when the lookup completes. Payload:
+Emitted by Go when the global shortcut fires and when the lookup completes. Payload:
 
 ```ts
 interface LookupState {
-  kind: "loading" | "result" | "error";
+  kind: "loading" | "result" | "error" | "permission";
   selectedText: string;
   result: LookupResult | null;
   errorCode: string;
@@ -221,10 +224,11 @@ interface LookupResult {
 
 Behavior:
 
-- Automatic lookup is triggered when a mouse drag or double-click selection ends in another application, while the toggle is enabled and Accessibility permission is granted; the selected text is read after a ~150 ms debounce. The Accessibility API is tried first; if it returns nothing, Go falls back to Cmd+C and restores the previous clipboard contents. No keyboard shortcut is involved.
+- Lookup is triggered by the global shortcut (default `⌥A`, customizable via `SetShortcut`). The Accessibility API is tried first; if it returns nothing, Go falls back to Cmd+C and restores the previous clipboard contents.
 - `kind = "loading"` is emitted immediately after reading the selected text; `kind = "result"` follows once Python and SQLite queries finish.
-- `kind = "error"`: `errorCode` is one of `NO_WORD_FOUND`, `INVALID_INPUT`, `NLP_PROCESSING_ERROR`, or `INTERNAL_ERROR`.
-- Identical selections triggered within 800 ms are ignored.
+- `kind = "permission"`: Accessibility permission has not been granted; the popup shows instructions and permission buttons.
+- `kind = "error"`: `errorCode` is one of `NO_SELECTION`, `SELECTION_ERROR`, `NO_WORD_FOUND`, `INVALID_INPUT`, `NLP_PROCESSING_ERROR`, or `INTERNAL_ERROR`.
+- Pressing the shortcut while the popup is focused hides it.
 - Selected text is never persisted.
 
 ### 2.5 Error Codes
@@ -372,6 +376,6 @@ Python error codes: `UNSUPPORTED_FORMAT`, `FILE_READ_ERROR`, `TEXT_EXTRACTION_ER
 
 **Frontend:** UI, filters, calls Go bindings. No direct SQLite or Python access.
 
-**Go:** Wails bindings, input validation, file picker, temp file cleanup, duplicate-title prompt/overwrite, Python process management, all SQLite access and transactions, error mapping, macOS selection capture (Accessibility API with Cmd+C fallback + global mouse monitor) and floating popup window management.
+**Go:** Wails bindings, input validation, file picker, temp file cleanup, duplicate-title prompt/overwrite, Python process management, all SQLite access and transactions, error mapping, macOS selection capture (Accessibility API with Cmd+C fallback), global shortcut and floating popup window management.
 
 **Python:** EPUB/TXT text extraction, spaCy tokenization/lemmatization (books and selected text), lemma normalization, filtering, CEFR lookup by normalized lemma (`null` if missing), aggregation, example-sentence selection, offline dictionary lookup. No SQLite, no HTTP server.

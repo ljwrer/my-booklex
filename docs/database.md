@@ -86,7 +86,7 @@ Notes:
 - The `word_status.language` column is kept with default `en`; the app currently supports English only.
 - `word_status.status` is `known` (认识) or `unknown` (不认识). A lemma with no row is `unmarked` (未标记), which is the default state.
 - On startup, legacy `known_words` rows (if present) are migrated into `word_status` with status `known` and the old table is dropped.
-- `app_settings` stores simple key/value preferences. Currently it holds `lookup_auto_enabled` (`"1"` or `"0"`, default off when absent) for the macOS automatic selection-lookup toggle. It never stores selected text.
+- `app_settings` stores simple key/value preferences. Currently it holds `lookup_shortcut` (canonical accelerator such as `Option+A`; absent means the default `Option+A`) for the macOS selection-lookup shortcut. It never stores selected text.
 
 ## 4. SQLite Connection Setup
 

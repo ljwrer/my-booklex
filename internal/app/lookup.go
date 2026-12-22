@@ -2,10 +2,10 @@ package app
 
 import (
 	"errors"
+	"fmt"
 	"log"
 	"strings"
 	"sync"
-	"time"
 	"unicode/utf8"
 
 	"github.com/ljwrer/my-booklex/internal/models"
@@ -21,132 +21,175 @@ const (
 	LookupWindowWidth  = 440
 	LookupWindowHeight = 580
 	lookupEventName    = "lookup:state"
-
-	// selectionDebounce gives the target application a moment to finish
-	// updating its selection after the mouse button is released.
-	selectionDebounce = 150 * time.Millisecond
-	// selectionRepeatWindow suppresses duplicate triggers for the same text,
-	// e.g. when a multi-click produces several mouse-up events.
-	selectionRepeatWindow = 800 * time.Millisecond
 )
 
-// LookupController watches text selections in other applications and drives
-// the floating lookup window. It is registered as a Wails service so the popup
-// can read the latest state and hide itself.
+// LookupController handles the global selection-lookup shortcut and drives the
+// floating lookup window. It is registered as a Wails service so the popup can
+// read the latest state and hide itself.
 type LookupController struct {
 	lookup   *services.LookupService
 	settings *services.SettingsService
 
-	mu           sync.Mutex
-	seq          uint64
-	state        *models.LookupState
-	enabled      bool
-	lastAutoText string
-	lastAutoAt   time.Time
+	mu    sync.Mutex
+	seq   uint64
+	state *models.LookupState
+
+	shortcutMu  sync.Mutex
+	shortcut    string
+	registered  bool
+	shortcutErr string
 }
 
 func NewLookupController(lookup *services.LookupService, settings *services.SettingsService) *LookupController {
 	return &LookupController{lookup: lookup, settings: settings}
 }
 
-// Init restores the automatic lookup setting and starts the global mouse
-// monitor when enabled. It is called once the application has started.
-func (c *LookupController) Init() {
+// RegisterShortcut registers the configured global shortcut. It must be called
+// after the application has started so OS-level conflicts are reported
+// synchronously.
+func (c *LookupController) RegisterShortcut() {
 	if !selection.Available() {
 		return
 	}
-	enabled, err := c.settings.GetLookupAutoEnabled()
-	if err != nil {
-		log.Printf("read lookup auto setting: %v", err)
-		return
+	shortcut := DefaultLookupShortcut
+	if stored, err := c.settings.GetLookupShortcut(); err != nil {
+		log.Printf("read lookup shortcut setting: %v", err)
+	} else if stored != "" {
+		if normalized, err := normalizeShortcut(stored); err == nil {
+			shortcut = normalized
+		}
 	}
-	c.mu.Lock()
-	c.enabled = enabled
-	c.mu.Unlock()
-	if enabled {
-		selection.StartMonitor(c.handleMouseUp)
+	if err := c.registerShortcut(shortcut); err != nil {
+		log.Printf("register global lookup shortcut %q: %v", shortcut, err)
 	}
 }
 
-// SetEnabled turns automatic selection lookup on or off and persists the
-// setting. When enabled without Accessibility permission, macOS is asked to
-// show its permission prompt.
-func (c *LookupController) SetEnabled(enabled bool) error {
-	if !selection.Available() {
-		return errors.New("UNSUPPORTED: selection lookup is only supported on macOS")
+func (c *LookupController) registerShortcut(accelerator string) error {
+	app := application.Get()
+	if app == nil {
+		return errors.New("application is not initialized")
 	}
-	if err := c.settings.SetLookupAutoEnabled(enabled); err != nil {
-		return errors.New("DATABASE_ERROR: " + err.Error())
+	err := app.GlobalShortcut.Register(accelerator, c.HandleHotkey)
+	c.shortcutMu.Lock()
+	defer c.shortcutMu.Unlock()
+	c.shortcut = accelerator
+	if err != nil {
+		c.registered = false
+		c.shortcutErr = err.Error()
+		return err
 	}
-
-	c.mu.Lock()
-	c.enabled = enabled
-	if !enabled {
-		c.lastAutoText = ""
-	}
-	c.mu.Unlock()
-
-	if enabled {
-		selection.StartMonitor(c.handleMouseUp)
-		if !selection.IsTrusted() {
-			selection.PromptTrust()
-		}
-	} else {
-		selection.StopMonitor()
-		c.Hide()
-	}
+	c.registered = true
+	c.shortcutErr = ""
 	return nil
 }
 
-// handleMouseUp is called by the global mouse monitor when the left mouse
-// button is released after a drag or double-click in another application. It
-// waits briefly for the selection to settle, then looks up the selected text.
-func (c *LookupController) handleMouseUp() {
-	c.mu.Lock()
-	enabled := c.enabled
-	c.mu.Unlock()
-	if !enabled || !selection.IsTrusted() {
+// SetShortcut changes the global lookup shortcut, re-registers it with macOS,
+// and persists it. If the new shortcut cannot be registered (for example it is
+// already owned by another application), the previous shortcut stays active.
+func (c *LookupController) SetShortcut(accelerator string) error {
+	if !selection.Available() {
+		return errors.New("UNSUPPORTED: selection lookup is only supported on macOS")
+	}
+	normalized, err := normalizeShortcut(accelerator)
+	if err != nil {
+		return fmt.Errorf("INVALID_INPUT: %v", err)
+	}
+	app := application.Get()
+	if app == nil {
+		return errors.New("application is not initialized")
+	}
+
+	c.shortcutMu.Lock()
+	defer c.shortcutMu.Unlock()
+
+	previous := c.shortcut
+	previousRegistered := c.registered
+
+	if normalized == previous && previousRegistered {
+		return nil
+	}
+	if previousRegistered && previous != "" {
+		_ = app.GlobalShortcut.Unregister(previous)
+	}
+
+	if err := app.GlobalShortcut.Register(normalized, c.HandleHotkey); err != nil {
+		if previousRegistered && previous != "" {
+			if restoreErr := app.GlobalShortcut.Register(previous, c.HandleHotkey); restoreErr == nil {
+				c.shortcut = previous
+				c.registered = true
+				c.shortcutErr = ""
+			} else {
+				c.registered = false
+				c.shortcutErr = restoreErr.Error()
+			}
+		} else {
+			c.shortcut = normalized
+			c.registered = false
+			c.shortcutErr = err.Error()
+		}
+		return fmt.Errorf("SHORTCUT_UNAVAILABLE: 快捷键 %s 已被其它应用占用或无法注册，请换一个", shortcutLabel(normalized))
+	}
+
+	if err := c.settings.SetLookupShortcut(normalized); err != nil {
+		c.shortcut = normalized
+		c.registered = true
+		c.shortcutErr = ""
+		return fmt.Errorf("DATABASE_ERROR: %v", err)
+	}
+	c.shortcut = normalized
+	c.registered = true
+	c.shortcutErr = ""
+	return nil
+}
+
+// HandleHotkey is called when the global lookup shortcut is pressed. It reads
+// the selected text from the frontmost application and pushes the lookup
+// result to the floating popup window.
+func (c *LookupController) HandleHotkey() {
+	app := application.Get()
+	if app == nil {
+		return
+	}
+	window, ok := app.Window.GetByName(LookupWindowName)
+	if !ok || window == nil {
 		return
 	}
 
-	time.AfterFunc(selectionDebounce, func() {
-		c.mu.Lock()
-		enabled := c.enabled
-		c.mu.Unlock()
-		if !enabled || !selection.IsTrusted() {
-			return
-		}
+	if window.IsVisible() && window.IsFocused() {
+		window.Hide()
+		return
+	}
 
-		text, err := selection.SelectedText()
-		if err != nil {
-			return
-		}
-		trimmed := strings.TrimSpace(text)
-		if trimmed == "" {
-			return
-		}
+	if !selection.IsTrusted() {
+		selection.PromptTrust()
+		c.showState(window, models.LookupState{
+			Kind:    "permission",
+			Message: "Accessibility permission is required to read the selected text.",
+		})
+		return
+	}
 
-		app := application.Get()
-		if app == nil {
-			return
-		}
-		window, ok := app.Window.GetByName(LookupWindowName)
-		if !ok || window == nil {
-			return
-		}
+	text, err := selection.SelectedText()
+	if err != nil {
+		c.showState(window, models.LookupState{
+			Kind:      "error",
+			ErrorCode: "SELECTION_ERROR",
+			Message:   err.Error(),
+		})
+		return
+	}
 
-		now := time.Now()
-		c.mu.Lock()
-		if trimmed == c.lastAutoText && now.Sub(c.lastAutoAt) < selectionRepeatWindow {
-			c.mu.Unlock()
-			return
-		}
-		c.lastAutoText = trimmed
-		c.lastAutoAt = now
-		c.mu.Unlock()
+	trimmed := strings.TrimSpace(text)
+	if trimmed == "" {
+		c.showState(window, models.LookupState{
+			Kind:      "error",
+			ErrorCode: "NO_SELECTION",
+			Message:   "No text is selected.",
+		})
+		return
+	}
 
-		c.startLookup(window, trimmed)
-	})
+	c.startLookup(window, trimmed)
 }
 
 func (c *LookupController) startLookup(window application.Window, text string) {
@@ -256,15 +299,22 @@ func (c *LookupController) Hide() {
 	}
 }
 
-// GetSettings returns whether automatic lookup is enabled and whether
-// Accessibility permission is granted.
+// GetSettings returns the selection lookup shortcut and permission status.
 func (c *LookupController) GetSettings() *models.LookupSettings {
-	c.mu.Lock()
-	enabled := c.enabled
-	c.mu.Unlock()
+	c.shortcutMu.Lock()
+	shortcut := c.shortcut
+	registered := c.registered
+	shortcutErr := c.shortcutErr
+	c.shortcutMu.Unlock()
+	if shortcut == "" {
+		shortcut = DefaultLookupShortcut
+	}
 	return &models.LookupSettings{
 		Supported:            selection.Available(),
-		Enabled:              enabled,
+		Shortcut:             shortcut,
+		ShortcutLabel:        shortcutLabel(shortcut),
+		ShortcutRegistered:   registered,
+		ShortcutError:        shortcutErr,
 		AccessibilityTrusted: selection.IsTrusted(),
 	}
 }

@@ -12,15 +12,28 @@ import type { LookupSettings } from "../../../bindings/github.com/ljwrer/my-book
 import { Button } from "@/components/ui/button";
 
 function errorMessage(err: unknown): string {
-  if (err instanceof Error) return err.message;
-  if (typeof err === "string") return err;
-  return "Something went wrong.";
+  const raw =
+    err instanceof Error
+      ? err.message
+      : typeof err === "string"
+        ? err
+        : "Something went wrong.";
+  return raw.replace(/^[A-Z_]+:\s*/, "");
+}
+
+function keyFromCode(code: string): string | null {
+  if (/^Key[A-Z]$/.test(code)) return code.slice(3);
+  if (/^Digit[0-9]$/.test(code)) return code.slice(5);
+  if (/^F([1-9]|1[0-2])$/.test(code)) return code;
+  return null;
 }
 
 export default function Settings() {
   const [settings, setSettings] = useState<LookupSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const [recordHint, setRecordHint] = useState<string | null>(null);
   const [requesting, setRequesting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -40,19 +53,69 @@ export default function Settings() {
     void loadSettings();
   }, [loadSettings]);
 
-  const toggleEnabled = async () => {
-    if (!settings) return;
-    setSaving(true);
+  const saveShortcut = useCallback(
+    async (accelerator: string) => {
+      setSaving(true);
+      setError(null);
+      setRecordHint(null);
+      try {
+        await LookupController.SetShortcut(accelerator);
+        await loadSettings();
+      } catch (err) {
+        setError(errorMessage(err));
+        await loadSettings();
+      } finally {
+        setSaving(false);
+      }
+    },
+    [loadSettings],
+  );
+
+  useEffect(() => {
+    if (!recording) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.repeat) return;
+      if (event.key === "Escape") {
+        setRecording(false);
+        setRecordHint(null);
+        return;
+      }
+      if (["Meta", "Control", "Alt", "Shift", "CapsLock"].includes(event.key)) {
+        return;
+      }
+      const key = keyFromCode(event.code);
+      if (!key) {
+        setRecordHint("仅支持字母、数字和 F1–F12");
+        return;
+      }
+      if (!event.metaKey && !event.altKey && !event.ctrlKey) {
+        setRecordHint("快捷键至少需要包含 ⌘、⌥ 或 ⌃ 之一");
+        return;
+      }
+      const parts: string[] = [];
+      if (event.ctrlKey) parts.push("Ctrl");
+      if (event.altKey) parts.push("Option");
+      if (event.shiftKey) parts.push("Shift");
+      if (event.metaKey) parts.push("Cmd");
+      parts.push(key);
+      setRecording(false);
+      void saveShortcut(parts.join("+"));
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [recording, saveShortcut]);
+
+  const startRecording = () => {
     setError(null);
-    try {
-      await LookupController.SetEnabled(!settings.enabled);
-      await loadSettings();
-    } catch (err) {
-      setError(errorMessage(err));
-      await loadSettings();
-    } finally {
-      setSaving(false);
-    }
+    setRecordHint(null);
+    setRecording(true);
+  };
+
+  const cancelRecording = () => {
+    setRecording(false);
+    setRecordHint(null);
   };
 
   const requestPermission = async () => {
@@ -112,41 +175,65 @@ export default function Settings() {
             </p>
           ) : !settings?.supported ? (
             <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-              当前平台暂不支持自动划词查词（仅 macOS 支持）。在 macOS
-              上开启后，可以在任意应用中选中英文单词，自动弹出释义浮窗。
+              当前平台暂不支持划词查词（仅 macOS 支持）。在 macOS
+              上，可以在任意应用中选中英文单词后按快捷键弹出释义浮窗。
             </p>
           ) : (
             <>
-              <div className="mt-4 flex items-start justify-between gap-4 rounded-lg border bg-background px-4 py-3">
-                <div>
-                  <p className="text-sm font-medium">开启自动划词查词</p>
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-background px-4 py-3">
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-medium">划词快捷键</p>
                   <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-                    开启后无需快捷键：在 Apple Books、Kindle、浏览器、PDF
-                    等任意应用中用鼠标拖选或双击选中英文单词，松开鼠标即自动在光标附近弹出释义浮窗。
+                    在 Apple Books、Kindle、浏览器、PDF
+                    等任意应用中选中英文单词后，按快捷键即可在光标附近弹出释义浮窗。默认快捷键不与
+                    Apple Books 默认快捷键冲突，可按需自定义。
                   </p>
                 </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={settings.enabled}
-                  aria-label="开启自动划词查词"
-                  disabled={saving}
-                  onClick={() => void toggleEnabled()}
-                  className={
-                    "relative mt-0.5 inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50 " +
-                    (settings.enabled
-                      ? "border-primary bg-primary"
-                      : "border-border bg-muted")
-                  }
-                >
-                  <span
-                    className={
-                      "inline-block size-4 rounded-full bg-background shadow transition-transform " +
-                      (settings.enabled ? "translate-x-5" : "translate-x-1")
-                    }
-                  />
-                </button>
+                <div className="flex shrink-0 items-center gap-2">
+                  <kbd className="rounded-lg border bg-muted px-3 py-1.5 font-mono text-sm font-medium">
+                    {recording ? "…" : settings.shortcutLabel}
+                  </kbd>
+                  {recording ? (
+                    <Button variant="outline" size="sm" onClick={cancelRecording}>
+                      取消
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={startRecording}
+                      disabled={saving}
+                    >
+                      {saving ? (
+                        <Loader2 className="size-3.5 animate-spin" />
+                      ) : null}
+                      修改
+                    </Button>
+                  )}
+                </div>
               </div>
+
+              {recording && (
+                <div className="mt-2 rounded-lg border border-primary/40 bg-primary/5 px-4 py-3 text-sm">
+                  <p className="font-medium">请按下新的快捷键…</p>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    支持字母、数字和 F1–F12，至少包含 ⌘、⌥ 或 ⌃ 之一。按 Esc 取消。
+                  </p>
+                  {recordHint && (
+                    <p className="mt-1.5 text-xs text-destructive">{recordHint}</p>
+                  )}
+                </div>
+              )}
+
+              {!recording && settings.shortcutError && (
+                <div
+                  role="alert"
+                  className="mt-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-700"
+                >
+                  当前快捷键 {settings.shortcutLabel}{" "}
+                  未能注册（可能被其它应用占用），请点击「修改」换一个快捷键。
+                </div>
+              )}
 
               <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
                 浮窗会自动把单词还原成 lemma，显示音标、中英文释义、CEFR
@@ -154,7 +241,7 @@ export default function Settings() {
                 <kbd className="rounded border bg-muted px-1.5 py-0.5 font-mono text-xs">
                   Esc
                 </kbd>
-                、点击关闭按钮或切回其它窗口即可关闭浮窗。
+                、点击关闭按钮或点击浮窗外其它位置即可关闭浮窗。
               </p>
 
               <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-background px-4 py-3">
@@ -208,7 +295,8 @@ export default function Settings() {
               </div>
 
               <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
-                提示：应用重新构建后，macOS 可能会要求重新授予辅助功能权限。划词通过鼠标松开事件触发，键盘选中文本不会自动弹窗。
+                提示：应用重新构建后，macOS 可能会要求重新授予辅助功能权限。在 Apple Books
+                中如果通过辅助功能读不到选中文本，会自动回退为复制读取并恢复你的剪贴板。
               </p>
             </>
           )}

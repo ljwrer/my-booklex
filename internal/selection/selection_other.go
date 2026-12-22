@@ -17,7 +17,3 @@ func SelectedText() (string, error) { return "", ErrUnsupported }
 func OpenAccessibilitySettings() {}
 
 func Cursor() (CursorInfo, bool) { return CursorInfo{}, false }
-
-func StartMonitor(callback func()) bool { return false }
-
-func StopMonitor() {}

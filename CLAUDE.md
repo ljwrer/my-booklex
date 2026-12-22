@@ -16,7 +16,7 @@ The application is designed for local use. Book files are processed temporarily 
 - Database: SQLite
 - NLP: Python, spaCy, cefrpy
 - Speech synthesis: Go, sherpa-onnx (CGO), Kokoro-82M INT8 (offline)
-- Selection lookup (macOS): Go global mouse monitor + Accessibility API (CGO), floating Wails popup window
+- Selection lookup (macOS): Go global shortcut + Accessibility API with Cmd+C fallback (CGO), floating Wails popup window
 
 ## Architecture
 
@@ -36,7 +36,7 @@ No HTTP server is required for communication between Go and Python.
 
 - Import EPUB and TXT books.
 - Pronounce words and example sentences offline with the bundled Kokoro model.
-- macOS selection lookup: enable it in Settings, then selecting a word in any app automatically shows a floating popup with its lemma, definition, CEFR level, occurrences/examples in imported books, pronunciation, and known/unknown controls.
+- macOS selection lookup: select a word in any app and press the global shortcut (default `⌥A`, customizable in Settings) to show a floating popup with its lemma, definition, CEFR level, occurrences/examples in imported books, pronunciation, and known/unknown controls.
 - Extract and analyze English vocabulary.
 - Group word occurrences by lemma.
 - Assign CEFR levels (A1–C2).

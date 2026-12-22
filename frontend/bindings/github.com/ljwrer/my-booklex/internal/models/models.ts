@@ -72,13 +72,16 @@ export interface LookupResult {
  */
 export interface LookupSettings {
     "supported": boolean;
-    "enabled": boolean;
+    "shortcut": string;
+    "shortcutLabel": string;
+    "shortcutRegistered": boolean;
+    "shortcutError": string;
     "accessibilityTrusted": boolean;
 }
 
 /**
  * LookupState is pushed to the floating lookup window. Kind is one of
- * "loading", "result", or "error".
+ * "loading", "result", "error", or "permission".
  */
 export interface LookupState {
     "kind": string;

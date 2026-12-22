@@ -5,14 +5,6 @@
 #include <string.h>
 #include <unistd.h>
 
-extern void booklexSelectionMonitorCallback(void);
-
-static id booklexMouseDownMonitor = nil;
-static id booklexMouseUpMonitor = nil;
-static NSPoint booklexLastMouseDownPoint = {0, 0};
-static NSTimeInterval booklexLastMouseDownTime = 0;
-static int booklexMouseClickCount = 0;
-
 static char *booklex_copy_utf8(NSString *string) {
     if (string == nil) {
         return NULL;
@@ -198,94 +190,5 @@ int booklex_cursor_and_screen(double *cursorX, double *cursorY,
         *screenW = bounds.size.width;
         *screenH = bounds.size.height;
         return 1;
-    }
-}
-
-static BOOL booklexFrontmostIsSelf(void) {
-    NSRunningApplication *frontmost = [[NSWorkspace sharedWorkspace] frontmostApplication];
-    if (frontmost == nil) {
-        return YES;
-    }
-    return [frontmost processIdentifier] == [[NSProcessInfo processInfo] processIdentifier];
-}
-
-int booklex_start_selection_monitor(void) {
-    __block int installed = 0;
-    void (^install)(void) = ^{
-        @autoreleasepool {
-            if (booklexMouseDownMonitor != nil && booklexMouseUpMonitor != nil) {
-                installed = 1;
-                return;
-            }
-            id downMonitor = [NSEvent addGlobalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown
-                                                                    handler:^(NSEvent *event) {
-                NSPoint point = [NSEvent mouseLocation];
-                NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
-                double dx = point.x - booklexLastMouseDownPoint.x;
-                double dy = point.y - booklexLastMouseDownPoint.y;
-                if (now - booklexLastMouseDownTime <= 0.8 && (dx * dx + dy * dy) <= 25.0) {
-                    booklexMouseClickCount += 1;
-                } else {
-                    booklexMouseClickCount = 1;
-                }
-                booklexLastMouseDownPoint = point;
-                booklexLastMouseDownTime = now;
-            }];
-            id upMonitor = [NSEvent addGlobalMonitorForEventsMatchingMask:NSEventMaskLeftMouseUp
-                                                                  handler:^(NSEvent *event) {
-                if (booklexFrontmostIsSelf()) {
-                    return;
-                }
-                NSPoint point = [NSEvent mouseLocation];
-                double dx = point.x - booklexLastMouseDownPoint.x;
-                double dy = point.y - booklexLastMouseDownPoint.y;
-                BOOL dragged = (dx * dx + dy * dy) > 9.0;
-                if (!dragged && booklexMouseClickCount != 2 && [event clickCount] != 2) {
-                    return;
-                }
-                booklexSelectionMonitorCallback();
-            }];
-            if (downMonitor != nil && upMonitor != nil) {
-                booklexMouseDownMonitor = [downMonitor retain];
-                booklexMouseUpMonitor = [upMonitor retain];
-                installed = 1;
-            } else {
-                if (downMonitor != nil) {
-                    [NSEvent removeMonitor:downMonitor];
-                }
-                if (upMonitor != nil) {
-                    [NSEvent removeMonitor:upMonitor];
-                }
-            }
-        }
-    };
-    if ([NSThread isMainThread]) {
-        install();
-    } else {
-        dispatch_sync(dispatch_get_main_queue(), install);
-    }
-    return installed;
-}
-
-void booklex_stop_selection_monitor(void) {
-    void (^remove)(void) = ^{
-        @autoreleasepool {
-            if (booklexMouseDownMonitor != nil) {
-                [NSEvent removeMonitor:booklexMouseDownMonitor];
-                [booklexMouseDownMonitor release];
-                booklexMouseDownMonitor = nil;
-            }
-            if (booklexMouseUpMonitor != nil) {
-                [NSEvent removeMonitor:booklexMouseUpMonitor];
-                [booklexMouseUpMonitor release];
-                booklexMouseUpMonitor = nil;
-            }
-            booklexMouseClickCount = 0;
-        }
-    };
-    if ([NSThread isMainThread]) {
-        remove();
-    } else {
-        dispatch_sync(dispatch_get_main_queue(), remove);
     }
 }

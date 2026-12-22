@@ -1,6 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Events } from "@wailsio/runtime";
-import { AlertCircle, Check, Loader2, Volume2, X } from "lucide-react";
+import {
+  AlertCircle,
+  Check,
+  KeyRound,
+  Loader2,
+  Settings,
+  Volume2,
+  X,
+} from "lucide-react";
 import {
   AppService,
   LookupController,
@@ -18,6 +26,10 @@ function errorText(state: LookupState): string {
   switch (state.errorCode) {
     case "NO_WORD_FOUND":
       return "选中的内容里没有找到英文单词。";
+    case "NO_SELECTION":
+      return "没有检测到选中的文本。请先在阅读器中选中英文单词，再按快捷键。";
+    case "SELECTION_ERROR":
+      return `无法读取选中的文本：${state.message}`;
     case "INVALID_INPUT":
       return "选中的文本无法查词。";
     case "NLP_PROCESSING_ERROR":
@@ -32,8 +44,6 @@ export default function LookupPopup() {
   const [statusPending, setStatusPending] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const { speech, audioError, playSpeech, stopSpeech } = useSpeech();
-  const stateKindRef = useRef<string | undefined>(undefined);
-  stateKindRef.current = state?.kind;
 
   useEffect(() => {
     const off = Events.On("lookup:state", (event) => {
@@ -62,17 +72,9 @@ export default function LookupPopup() {
         void LookupController.Hide();
       }
     };
-    const onBlur = () => {
-      const kind = stateKindRef.current;
-      if (kind === "result" || kind === "loading") {
-        void LookupController.Hide();
-      }
-    };
     window.addEventListener("keydown", onKeyDown);
-    window.addEventListener("blur", onBlur);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("blur", onBlur);
     };
   }, []);
 
@@ -115,6 +117,35 @@ export default function LookupPopup() {
             正在查词…
           </p>
           <p className="text-xs text-muted-foreground">按 Esc 关闭</p>
+        </div>
+      ) : state.kind === "permission" ? (
+        <div className="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
+          <div className="flex size-11 items-center justify-center rounded-full bg-amber-500/10 text-amber-600">
+            <KeyRound className="size-5" />
+          </div>
+          <div className="space-y-2">
+            <h1 className="text-base font-semibold">需要辅助功能权限</h1>
+            <p className="text-sm leading-relaxed text-muted-foreground">
+              为了读取其它应用里选中的单词，请在“系统设置 → 隐私与安全性 →
+              辅助功能”中允许 My BookLex，然后回到阅读器选中单词并再次按快捷键。
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <Button
+              size="sm"
+              onClick={() => void LookupController.RequestAccessibilityPermission()}
+            >
+              请求权限
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void LookupController.OpenAccessibilitySettings()}
+            >
+              <Settings className="size-3.5" />
+              打开系统设置
+            </Button>
+          </div>
         </div>
       ) : state.kind === "error" ? (
         <div className="flex flex-1 flex-col">

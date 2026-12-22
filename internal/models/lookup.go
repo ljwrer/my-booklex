@@ -30,7 +30,7 @@ type LookupResult struct {
 }
 
 // LookupState is pushed to the floating lookup window. Kind is one of
-// "loading", "result", or "error".
+// "loading", "result", "error", or "permission".
 type LookupState struct {
 	Kind         string        `json:"kind"`
 	SelectedText string        `json:"selectedText"`
@@ -41,7 +41,10 @@ type LookupState struct {
 
 // LookupSettings describes the selection lookup feature for the settings page.
 type LookupSettings struct {
-	Supported            bool `json:"supported"`
-	Enabled              bool `json:"enabled"`
-	AccessibilityTrusted bool `json:"accessibilityTrusted"`
+	Supported            bool   `json:"supported"`
+	Shortcut             string `json:"shortcut"`
+	ShortcutLabel        string `json:"shortcutLabel"`
+	ShortcutRegistered   bool   `json:"shortcutRegistered"`
+	ShortcutError        string `json:"shortcutError"`
+	AccessibilityTrusted bool   `json:"accessibilityTrusted"`
 }

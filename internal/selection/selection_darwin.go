@@ -15,22 +15,12 @@ void booklex_open_accessibility_settings(void);
 int booklex_cursor_and_screen(double *cursorX, double *cursorY,
                               double *screenX, double *screenY,
                               double *screenW, double *screenH);
-int booklex_start_selection_monitor(void);
-void booklex_stop_selection_monitor(void);
-
-extern void booklexSelectionMonitorCallback(void);
 */
 import "C"
 
 import (
 	"strings"
-	"sync"
 	"unsafe"
-)
-
-var (
-	monitorMu       sync.Mutex
-	monitorCallback func()
 )
 
 func Available() bool { return true }
@@ -92,36 +82,6 @@ func Cursor() (CursorInfo, bool) {
 		ScreenW: int(sw),
 		ScreenH: int(sh),
 	}, true
-}
-
-// StartMonitor installs a global left-mouse-up monitor that invokes callback
-// whenever the mouse is released while another application is frontmost. The
-// callback runs on its own goroutine. Calling StartMonitor again replaces the
-// callback without installing a second monitor. It reports whether the monitor
-// is installed.
-func StartMonitor(callback func()) bool {
-	monitorMu.Lock()
-	monitorCallback = callback
-	monitorMu.Unlock()
-	return C.booklex_start_selection_monitor() != 0
-}
-
-// StopMonitor removes the global mouse monitor installed by StartMonitor.
-func StopMonitor() {
-	monitorMu.Lock()
-	monitorCallback = nil
-	monitorMu.Unlock()
-	C.booklex_stop_selection_monitor()
-}
-
-//export booklexSelectionMonitorCallback
-func booklexSelectionMonitorCallback() {
-	monitorMu.Lock()
-	callback := monitorCallback
-	monitorMu.Unlock()
-	if callback != nil {
-		go callback()
-	}
 }
 
 func takeCString(ptr *C.char) string {
