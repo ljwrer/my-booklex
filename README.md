@@ -75,7 +75,7 @@ My BookLex 是一个本地优先的个人桌面应用，用于分析英文书籍
 │   └── services/           # 书籍、词汇、标记与导出逻辑
 ├── nlp/                    # Python NLP 子进程（main.py、analyzer/、parsers/）
 ├── frontend/               # React + TypeScript 前端
-├── build/                  # Wails 各平台构建配置与资源
+├── build/                  # Wails 构建配置与资源（macOS / Windows）
 ├── packaging/              # 分发包内附带的用户说明
 ├── docs/                   # 架构、数据库、接口文档
 └── .github/workflows/      # GitHub Actions 桌面端打包工作流
